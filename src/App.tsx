@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Crown,
   ExternalLink,
   FileArchive,
   FileText,
@@ -23,6 +24,7 @@ import {
   Upload,
   UserCheck,
 } from 'lucide-react';
+import { AdminWhitelistModal } from './components/AdminWhitelistModal';
 import { AuthModal } from './components/AuthModal';
 import { ChapterDrawer } from './components/ChapterDrawer';
 import { SettingsModal } from './components/SettingsModal';
@@ -34,6 +36,8 @@ import {
   getCardAssetUrl,
   getPortraitUrl,
   getRemotePortraitUrl,
+  isUserAdmin,
+  isUserAllowlisted,
   loadCachedCatalog,
   loadSettings,
   saveSettings,
@@ -42,6 +46,7 @@ import { loadAuthSession, saveAuthSession } from './lib/github-auth';
 import { applyThemeToDocument } from './lib/theme';
 import { APP_VERSION, checkAppBinaryUpdate, type AppUpdateInfo } from './lib/updater';
 import type {
+  AllowlistConfig,
   AppSettings,
   AuthSession,
   CatalogChapterGroup,
@@ -69,6 +74,7 @@ export default function App() {
   const [session, setSession] = useState<AuthSession | null>(() => loadAuthSession());
   const [catalog, setCatalog] = useState<CatalogStatusIndex | null>(null);
   const [manifest, setManifest] = useState<RepoManifest | null>(null);
+  const [allowlist, setAllowlist] = useState<AllowlistConfig | null>(null);
   const [syncing, setSyncing] = useState(true);
   const [syncError, setSyncError] = useState('');
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
@@ -98,6 +104,7 @@ export default function App() {
   }>({ open: false, story: null });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adminWhitelistOpen, setAdminWhitelistOpen] = useState(false);
   const [quickZipKey, setQuickZipKey] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -147,6 +154,7 @@ export default function App() {
         const res = await checkAndSyncHotUpdate(cfg, force);
         setCatalog(res.catalog);
         setManifest(res.manifest);
+        setAllowlist(res.allowlist);
         if (res.updatedFromRemote) {
           const delta =
             res.previousStoryCount !== null
@@ -174,6 +182,7 @@ export default function App() {
       if (active && cached.catalog) {
         setCatalog(cached.catalog);
         setManifest(cached.manifest);
+        setAllowlist(cached.allowlist);
       }
       if (active && settings.autoCheckUpdatesOnStart) {
         await runHotUpdate(settings, false);
@@ -190,6 +199,15 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const userIsAdmin = useMemo(
+    () => isUserAdmin(allowlist, session?.user ?? null, settings),
+    [allowlist, session, settings],
+  );
+  const userIsAllowlisted = useMemo(
+    () => isUserAllowlisted(allowlist, session?.user ?? null, settings),
+    [allowlist, session, settings],
+  );
 
   // Lookup maps
   const { storiesByChapter, catalogByInfo, catalogByStoryId } = useMemo(() => {
@@ -406,6 +424,18 @@ export default function App() {
 
           {/* Right Action Pills */}
           <div className="order-2 flex items-center gap-1.5 sm:gap-2 md:order-3">
+            {userIsAdmin && (
+              <button
+                type="button"
+                onClick={() => setAdminWhitelistOpen(true)}
+                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300"
+                title="管理员：在线管理译者上传白名单与严格/审核模式"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">白名单</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setTxtModalState({ open: true, story: null })}
@@ -1173,8 +1203,21 @@ export default function App() {
         catalogByStoryId={catalogByStoryId}
         session={session}
         settings={settings}
+        allowlist={allowlist}
+        isAllowlisted={userIsAllowlisted}
+        isAdmin={userIsAdmin}
         onRequestLogin={() => setAuthModalOpen(true)}
         onSubmittedRefresh={() => runHotUpdate(settings, true)}
+      />
+
+      <AdminWhitelistModal
+        open={adminWhitelistOpen}
+        onClose={() => setAdminWhitelistOpen(false)}
+        session={session}
+        settings={settings}
+        currentAllowlist={allowlist}
+        onAllowlistUpdated={(next) => setAllowlist(next)}
+        onToast={showToast}
       />
 
       <AuthModal

@@ -1,9 +1,12 @@
 import JSZip from 'jszip';
 import type {
+  AllowlistConfig,
+  AllowlistEntry,
   AppSettings,
   CatalogChapterGroup,
   CatalogStatusIndex,
   CatalogStoryEntry,
+  GitHubUser,
   RepoManifest,
 } from '../types/catalog';
 import { normalizeStoryCsv } from './lint-core';
@@ -12,6 +15,7 @@ const DB_NAME = 'sc-translation-studio-db';
 const STORE_NAME = 'kv';
 const CACHE_MANIFEST_KEY = 'manifest';
 const CACHE_CATALOG_KEY = 'catalog-status';
+const CACHE_ALLOWLIST_KEY = 'allowlist';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   dataRepoOwner: 'Yiyiko',
@@ -127,6 +131,7 @@ export async function fetchWithMirrorFallback(
 export interface HotUpdateResult {
   catalog: CatalogStatusIndex;
   manifest: RepoManifest | null;
+  allowlist: AllowlistConfig | null;
   updatedFromRemote: boolean;
   previousStoryCount: number | null;
   mirrorUsed: string;
@@ -134,18 +139,55 @@ export interface HotUpdateResult {
 
 /**
  * Startup hot-update engine:
- * 1. Returns cached catalog instantaneously if available (caller can render right away).
- * 2. Checks lightweight remote `meta/manifest.json` (~1KB); if SHA256 changed, fetches fresh `catalog-status.json`.
+ * 1. Returns cached catalog & allowlist instantaneously if available.
+ * 2. Checks lightweight remote `meta/manifest.json` (~1KB); if SHA256 changed, fetches fresh data.
  */
 export async function loadCachedCatalog(): Promise<{
   catalog: CatalogStatusIndex | null;
   manifest: RepoManifest | null;
+  allowlist: AllowlistConfig | null;
 }> {
-  const [catalog, manifest] = await Promise.all([
+  const [catalog, manifest, allowlist] = await Promise.all([
     idbGet<CatalogStatusIndex>(CACHE_CATALOG_KEY),
     idbGet<RepoManifest>(CACHE_MANIFEST_KEY),
+    idbGet<AllowlistConfig>(CACHE_ALLOWLIST_KEY),
   ]);
-  return { catalog, manifest };
+  return { catalog, manifest, allowlist };
+}
+
+export async function saveCachedAllowlist(allowlist: AllowlistConfig): Promise<void> {
+  await idbSet(CACHE_ALLOWLIST_KEY, allowlist);
+}
+
+export function isUserAdmin(
+  allowlist: AllowlistConfig | null,
+  user: GitHubUser | null,
+  settings: AppSettings,
+): boolean {
+  if (!user) return false;
+  if (user.login.toLowerCase() === settings.dataRepoOwner.toLowerCase()) return true;
+  if (!allowlist) return false;
+  const loginLower = user.login.toLowerCase();
+  return allowlist.admins.some(
+    (a) =>
+      a.enabled &&
+      ((a.id !== null && a.id === user.id) || (a.id === null && a.login.toLowerCase() === loginLower)),
+  );
+}
+
+export function isUserAllowlisted(
+  allowlist: AllowlistConfig | null,
+  user: GitHubUser | null,
+  settings: AppSettings,
+): boolean {
+  if (!user) return false;
+  if (isUserAdmin(allowlist, user, settings)) return true;
+  if (!allowlist) return true;
+  const loginLower = user.login.toLowerCase();
+  const match = (e: AllowlistEntry) =>
+    e.enabled &&
+    ((e.id !== null && e.id === user.id) || (e.id === null && e.login.toLowerCase() === loginLower));
+  return allowlist.admins.some(match) || allowlist.translators.some(match);
 }
 
 export async function checkAndSyncHotUpdate(
@@ -160,16 +202,40 @@ export async function checkAndSyncHotUpdate(
   );
   const remoteManifest = JSON.parse(manifestText) as RepoManifest;
 
-  const sameHash =
+  const sameCatalogHash =
     !forceRefresh &&
     cached.catalog &&
     cached.manifest &&
     cached.manifest.files.catalogStatus.sha256 === remoteManifest.files.catalogStatus.sha256;
 
-  if (sameHash && cached.catalog) {
+  const sameAllowlistHash =
+    !forceRefresh &&
+    cached.allowlist &&
+    cached.manifest?.files.allowlist?.sha256 &&
+    remoteManifest.files.allowlist?.sha256 &&
+    cached.manifest.files.allowlist.sha256 === remoteManifest.files.allowlist.sha256;
+
+  let allowlist = cached.allowlist;
+  if (!sameAllowlistHash && remoteManifest.files.allowlist?.path) {
+    try {
+      const { text: alText } = await fetchWithMirrorFallback(
+        remoteManifest.files.allowlist.path,
+        settings,
+        true,
+      );
+      allowlist = JSON.parse(alText) as AllowlistConfig;
+      await idbSet(CACHE_ALLOWLIST_KEY, allowlist);
+    } catch {
+      // Keep cached allowlist if transient failure
+    }
+  }
+
+  if (sameCatalogHash && cached.catalog) {
+    await idbSet(CACHE_MANIFEST_KEY, remoteManifest);
     return {
       catalog: cached.catalog,
       manifest: remoteManifest,
+      allowlist,
       updatedFromRemote: false,
       previousStoryCount: cached.catalog.stats.humanFull,
       mirrorUsed: mirror,
@@ -190,6 +256,7 @@ export async function checkAndSyncHotUpdate(
   return {
     catalog,
     manifest: remoteManifest,
+    allowlist,
     updatedFromRemote: true,
     previousStoryCount: cached.catalog?.stats.humanFull ?? null,
     mirrorUsed: mirror,

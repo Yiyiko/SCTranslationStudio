@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS, isUserAdmin, isUserAllowlisted } from '../src/lib/data-service';
 import { lintStoryCsv, stageSubmissionFile } from '../src/lib/lint-core';
 import { importTxtIntoCsv, normalizeImportedLine } from '../src/lib/txt-import';
-import type { CatalogStoryEntry } from '../src/types/catalog';
+import type { AllowlistConfig, CatalogStoryEntry, GitHubUser } from '../src/types/catalog';
 
 const mockStory = (overrides: Partial<CatalogStoryEntry> = {}): CatalogStoryEntry => ({
   infoPath: 'produce_events/200401901.json',
@@ -149,5 +150,90 @@ describe('SCTranslationStudio lint & staging engine', () => {
     expect(bad.diffCount).toBe(-1);
     expect(bad.previewRows[2].status).toBe('missing_txt');
     expect(normalizeImportedLine('测试...~')).toBe('测试……～');
+  });
+
+  it('overrides CSV translator row when proxy upload mode specifies another translator and rejects AI names', () => {
+    const s = mockStory();
+    const byInfo = new Map([[s.infoPath, s]]);
+    const byId = new Map([[s.storyId, s]]);
+    const csvWithSelf =
+      'id,name,text,trans\n2004019010001,恋鐘,おはよう,早上好\ninfo,produce_events/200401901.json,,\n译者,代传者本人,,\n';
+
+    const proxied = stageSubmissionFile({
+      originalName: '1.csv',
+      rawContent: csvWithSelf,
+      catalogByInfo: byInfo,
+      catalogByStoryId: byId,
+      currentUserId: 361829602,
+      currentUserLogin: 'Yiyiko',
+      fallbackTranslatorName: 'Yiyiko',
+      overrideTranslatorName: '真乃推',
+    });
+
+    expect(proxied.translator).toBe('真乃推');
+    expect(proxied.errorCount).toBe(0);
+    expect(proxied.normalizedContent).toContain('译者,真乃推,,');
+    expect(proxied.normalizedContent).not.toContain('译者,代传者本人,,');
+
+    const badAiProxy = stageSubmissionFile({
+      originalName: '1.csv',
+      rawContent: csvWithSelf,
+      catalogByInfo: byInfo,
+      catalogByStoryId: byId,
+      currentUserId: 361829602,
+      currentUserLogin: 'Yiyiko',
+      fallbackTranslatorName: 'Yiyiko',
+      overrideTranslatorName: 'AI(gpt-5)',
+    });
+    expect(badAiProxy.errorCount).toBeGreaterThan(0);
+    expect(badAiProxy.issues.some((i) => i.rule === 'ai-in-human-tier')).toBe(true);
+  });
+
+  it('checks admin and allowlist membership by immutable GitHub numeric ID and enabled flag', () => {
+    const al: AllowlistConfig = {
+      version: 1,
+      mode: 'strict',
+      updatedAt: '2026-12-01T00:00:00Z',
+      admins: [
+        {
+          id: 361829602,
+          login: 'Yiyiko',
+          displayName: 'Yiyiko',
+          enabled: true,
+          addedAt: '2026-12-01T00:00:00Z',
+          addedBy: 'system',
+        },
+      ],
+      translators: [
+        {
+          id: 777001,
+          login: 'old_handle',
+          displayName: '授权译者',
+          enabled: true,
+          addedAt: '2026-12-01T00:00:00Z',
+          addedBy: 'Yiyiko',
+        },
+        {
+          id: 777002,
+          login: 'revoked_user',
+          displayName: '已停用',
+          enabled: false,
+          addedAt: '2026-12-01T00:00:00Z',
+          addedBy: 'Yiyiko',
+        },
+      ],
+    };
+
+    const adminUser: GitHubUser = { id: 361829602, login: 'Yiyiko', name: 'Yiyiko', avatar_url: '', html_url: 'https://github.com/Yiyiko' };
+    const renamedTranslator: GitHubUser = { id: 777001, login: 'new_handle', name: '改名译者', avatar_url: '', html_url: 'https://github.com/new_handle' };
+    const disabledUser: GitHubUser = { id: 777002, login: 'revoked_user', name: null, avatar_url: '', html_url: 'https://github.com/revoked_user' };
+    const stranger: GitHubUser = { id: 999999, login: 'stranger', name: null, avatar_url: '', html_url: 'https://github.com/stranger' };
+
+    expect(isUserAdmin(al, adminUser, DEFAULT_SETTINGS)).toBe(true);
+    expect(isUserAllowlisted(al, adminUser, DEFAULT_SETTINGS)).toBe(true);
+    expect(isUserAdmin(al, renamedTranslator, DEFAULT_SETTINGS)).toBe(false);
+    expect(isUserAllowlisted(al, renamedTranslator, DEFAULT_SETTINGS)).toBe(true);
+    expect(isUserAllowlisted(al, disabledUser, DEFAULT_SETTINGS)).toBe(false);
+    expect(isUserAllowlisted(al, stranger, DEFAULT_SETTINGS)).toBe(false);
   });
 });

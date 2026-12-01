@@ -110,6 +110,26 @@ export interface CatalogStatusIndex {
   stories: CatalogStoryEntry[];
 }
 
+export type AllowlistMode = 'strict' | 'review';
+
+export interface AllowlistEntry {
+  id: number | null;
+  login: string;
+  displayName?: string;
+  note?: string;
+  enabled: boolean;
+  addedAt: string;
+  addedBy?: string;
+}
+
+export interface AllowlistConfig {
+  version: number;
+  mode: AllowlistMode;
+  updatedAt: string;
+  admins: AllowlistEntry[];
+  translators: AllowlistEntry[];
+}
+
 export interface RepoManifest {
   repo: string;
   version: string;
@@ -119,6 +139,7 @@ export interface RepoManifest {
   files: {
     catalogStatus: { path: string; sha256: string; bytes: number };
     ownership: { path: string; sha256: string; bytes: number };
+    allowlist?: { path: string; sha256: string; bytes: number };
     assetsManifest?: { path: string; sha256: string; bytes: number };
   };
 }

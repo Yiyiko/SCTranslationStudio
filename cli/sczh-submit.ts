@@ -9,11 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { DEFAULT_SETTINGS, fetchWithMirrorFallback } from '../src/lib/data-service';
+import { DEFAULT_SETTINGS, fetchWithMirrorFallback, isUserAllowlisted } from '../src/lib/data-service';
 import { fetchGitHubUser } from '../src/lib/github-auth';
 import { submitTranslationsToGitHub } from '../src/lib/github-submit';
 import { stageSubmissionFile, type StagedSubmissionFile } from '../src/lib/lint-core';
-import type { CatalogStatusIndex, CatalogStoryEntry } from '../src/types/catalog';
+import type { AllowlistConfig, CatalogStatusIndex, CatalogStoryEntry } from '../src/types/catalog';
 
 async function readInputs(paths: string[]): Promise<Array<{ name: string; content: string }>> {
   const results: Array<{ name: string; content: string }> = [];
@@ -44,10 +44,14 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
   const translatorArg = args.find((a) => a.startsWith('--translator='))?.slice('--translator='.length) ?? '';
+  const proxyTranslatorArg =
+    args.find((a) => a.startsWith('--proxy-translator='))?.slice('--proxy-translator='.length)?.trim() ?? '';
   const files = args.filter((a) => !a.startsWith('--'));
 
   if (files.length === 0) {
-    console.error('用法: pnpm run cli:submit -- <card.zip|story.csv...> [--translator=你的昵称] [--dry-run]');
+    console.error(
+      '用法: pnpm run cli:submit -- <card.zip|story.csv...> [--translator=你的昵称] [--proxy-translator=被代传译者] [--dry-run]',
+    );
     process.exit(2);
   }
 
@@ -65,6 +69,24 @@ async function main(): Promise<void> {
   const catalogByStoryId = new Map<string, CatalogStoryEntry>(catalog.stories.map((s) => [s.storyId, s]));
 
   const user = token ? await fetchGitHubUser(token) : null;
+  let allowlist: AllowlistConfig | null = null;
+  try {
+    const { text: alText } = await fetchWithMirrorFallback('meta/allowlist.json', DEFAULT_SETTINGS, true);
+    allowlist = JSON.parse(alText) as AllowlistConfig;
+  } catch {
+    allowlist = null;
+  }
+
+  if (user && allowlist && !isUserAllowlisted(allowlist, user, DEFAULT_SETTINGS)) {
+    if (allowlist.mode === 'strict' && !dryRun) {
+      console.error(
+        `❌ 账号 @${user.login} 尚未加入译者白名单（当前为严格模式）。请先向仓库提交「申请加入译者白名单」Issue 或联系管理员添加。`,
+      );
+      process.exit(1);
+    }
+    console.warn(`⚠️ 账号 @${user.login} 不在白名单内，当前为 ${allowlist.mode} 模式。`);
+  }
+
   const displayName = (translatorArg || user?.name || user?.login || '本地测试译者').trim();
   const rawItems = await readInputs(files);
 
@@ -77,6 +99,7 @@ async function main(): Promise<void> {
       currentUserId: user?.id ?? null,
       currentUserLogin: user?.login ?? null,
       fallbackTranslatorName: displayName,
+      overrideTranslatorName: proxyTranslatorArg || undefined,
     }),
   );
 
@@ -119,6 +142,7 @@ async function main(): Promise<void> {
     },
     settings: DEFAULT_SETTINGS,
     titleSummary: staged[0].matchedStory?.cardOrEventName || path.basename(files[0]),
+    proxyTranslatorName: proxyTranslatorArg || undefined,
     onProgress: (ev) => console.info(`[${ev.step}] ${ev.message}`),
   });
 

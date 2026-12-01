@@ -10,18 +10,27 @@ import {
   Loader2,
   Lock,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
   UploadCloud,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
+import { getWhitelistRequestIssueUrl } from '../lib/github-allowlist';
 import {
   submitTranslationsToGitHub,
   type SubmissionResult,
   type SubmitProgressEvent,
 } from '../lib/github-submit';
-import { stageSubmissionFile, type StagedSubmissionFile } from '../lib/lint-core';
-import type { AppSettings, AuthSession, CatalogStoryEntry } from '../types/catalog';
+import { isPureAiTranslator, stageSubmissionFile, type StagedSubmissionFile } from '../lib/lint-core';
+import type {
+  AllowlistConfig,
+  AppSettings,
+  AuthSession,
+  CatalogStoryEntry,
+} from '../types/catalog';
 
 interface UploadModalProps {
   open: boolean;
@@ -33,6 +42,9 @@ interface UploadModalProps {
   catalogByStoryId: Map<string, CatalogStoryEntry>;
   session: AuthSession | null;
   settings: AppSettings;
+  allowlist: AllowlistConfig | null;
+  isAllowlisted: boolean;
+  isAdmin: boolean;
   onRequestLogin: () => void;
   onSubmittedRefresh: () => Promise<void>;
 }
@@ -47,18 +59,30 @@ export function UploadModal({
   catalogByStoryId,
   session,
   settings,
+  allowlist,
+  isAllowlisted,
+  isAdmin,
   onRequestLogin,
   onSubmittedRefresh,
 }: UploadModalProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [staged, setStaged] = useState<StagedSubmissionFile[]>([]);
   const [renameConfirmed, setRenameConfirmed] = useState(true);
+  const [proxyEnabled, setProxyEnabled] = useState(false);
+  const [proxyTranslatorName, setProxyTranslatorName] = useState('');
   const [parsing, setParsing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState<SubmitProgressEvent | null>(null);
   const [result, setResult] = useState<SubmissionResult | null>(null);
   const [submitError, setSubmitError] = useState('');
   const [expandedFileIdx, setExpandedFileIdx] = useState<number | null>(null);
+
+  const allowlistMode = allowlist?.mode ?? 'strict';
+  const isStrictBlocked = Boolean(session && !isAllowlisted && allowlistMode === 'strict');
+  const isReviewUnlisted = Boolean(session && !isAllowlisted && allowlistMode === 'review');
+  const proxyNameTrimmed = proxyTranslatorName.trim();
+  const isProxyMissingName = proxyEnabled && !proxyNameTrimmed;
+  const isProxyAiName = proxyEnabled && Boolean(proxyNameTrimmed) && isPureAiTranslator(proxyNameTrimmed);
 
   useEffect(() => {
     if (!open || !preloadedFile) return;
@@ -71,12 +95,34 @@ export function UploadModal({
       currentUserId: session?.user.id ?? null,
       currentUserLogin: session?.user.login ?? null,
       fallbackTranslatorName: session?.translatorDisplayName ?? '',
+      overrideTranslatorName: proxyEnabled && proxyNameTrimmed ? proxyNameTrimmed : undefined,
       forcedStory: forcedSingle,
     });
     setStaged([item]);
     setResult(null);
     setSubmitError('');
   }, [open, preloadedFile, targetStories, catalogByInfo, catalogByStoryId, session]);
+
+  // Live re-stage existing files whenever proxy-upload toggle or proxy translator name changes
+  useEffect(() => {
+    const override = proxyEnabled && proxyNameTrimmed ? proxyNameTrimmed : undefined;
+    setStaged((prev) => {
+      if (prev.length === 0) return prev;
+      return prev.map((existing) =>
+        stageSubmissionFile({
+          originalName: existing.originalName,
+          rawContent: existing.originalContent,
+          catalogByInfo,
+          catalogByStoryId,
+          currentUserId: session?.user.id ?? null,
+          currentUserLogin: session?.user.login ?? null,
+          fallbackTranslatorName: session?.translatorDisplayName ?? '',
+          overrideTranslatorName: override,
+          forcedStory: existing.matchedStory,
+        }),
+      );
+    });
+  }, [proxyEnabled, proxyNameTrimmed, catalogByInfo, catalogByStoryId, session]);
 
   const summary = useMemo(() => {
     const blocked = staged.filter(
@@ -119,6 +165,7 @@ export function UploadModal({
       }
 
       const forcedSingle = targetStories.length === 1 && items.length === 1 ? targetStories[0] : null;
+      const override = proxyEnabled && proxyNameTrimmed ? proxyNameTrimmed : undefined;
       const nextStaged = items.map((item) =>
         stageSubmissionFile({
           originalName: item.name,
@@ -128,6 +175,7 @@ export function UploadModal({
           currentUserId: session?.user.id ?? null,
           currentUserLogin: session?.user.login ?? null,
           fallbackTranslatorName: session?.translatorDisplayName ?? '',
+          overrideTranslatorName: override,
           forcedStory: forcedSingle,
         }),
       );
@@ -158,7 +206,16 @@ export function UploadModal({
       onRequestLogin();
       return;
     }
-    if (summary.ready.length === 0 || summary.blocked.length > 0 || !renameConfirmed) return;
+    if (
+      isStrictBlocked ||
+      isProxyMissingName ||
+      isProxyAiName ||
+      summary.ready.length === 0 ||
+      summary.blocked.length > 0 ||
+      !renameConfirmed
+    ) {
+      return;
+    }
 
     setSubmitting(true);
     setSubmitError('');
@@ -169,6 +226,7 @@ export function UploadModal({
         session,
         settings,
         titleSummary: contextTitle || summary.ready[0].matchedStory?.cardOrEventName || '剧情汉化提交',
+        proxyTranslatorName: proxyEnabled ? proxyNameTrimmed : undefined,
         onProgress: setProgress,
       });
       setResult(res);
@@ -184,6 +242,8 @@ export function UploadModal({
 
   const resetAndClose = () => {
     setStaged([]);
+    setProxyEnabled(false);
+    setProxyTranslatorName('');
     setResult(null);
     setSubmitError('');
     setProgress(null);
@@ -214,17 +274,140 @@ export function UploadModal({
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
           {!session && (
-            <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-              <span>请先登录 GitHub 译者账号，提交的译文才能以你的身份登记归属并在新仓库 Contributors 留名。</span>
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+              <span>请先登录 GitHub 译者账号，提交的译文才能校验白名单、登记归属并在仓库 Contributors 留名。</span>
               <button
                 type="button"
                 onClick={onRequestLogin}
-                className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800"
+                className="shrink-0 rounded-xl bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900"
               >
                 立即登录
               </button>
             </div>
           )}
+
+          {/* Allowlist Verification Banner */}
+          {session && isStrictBlocked && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
+              <div className="flex items-start gap-2.5">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <div>
+                  <div className="font-bold">
+                    当前账号 @{session.user.login} 尚未加入译者白名单（严格模式）
+                  </div>
+                  <p className="mt-0.5 opacity-90">
+                    仓库已启用双层白名单保护，仅白名单内的认证译者可提交译文（未授权 PR 亦会被云端门禁自动关闭）。你仍可拖入文件做本地体检，或点击右侧申请加入白名单。
+                  </p>
+                </div>
+              </div>
+              <a
+                href={getWhitelistRequestIssueUrl(settings, session.user.login)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 font-semibold text-white transition hover:bg-rose-700"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                申请加入译者白名单
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
+
+          {session && isReviewUnlisted && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <div className="font-bold">
+                    当前账号 @{session.user.login} 不在白名单内（审核模式）
+                  </div>
+                  <p className="mt-0.5 opacity-90">
+                    仍可正常提交 PR，但会转入管理员人工审核队列而不会自动合入；加入白名单后即可享受秒级自动合入。
+                  </p>
+                </div>
+              </div>
+              <a
+                href={getWhitelistRequestIssueUrl(settings, session.user.login)}
+                target="_blank"
+                rel="noreferrer"
+                className="ag-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                申请白名单
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
+
+          {session && isAllowlisted && (
+            <div className="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                白名单已认证：@{session.user.login}
+                {isAdmin ? '（仓库管理员）' : '（认证译者）'}
+              </span>
+              <span className="text-[11px] opacity-80">
+                门禁模式：{allowlistMode === 'strict' ? '严格白名单' : '白名单直通 + 访客审核'}
+              </span>
+            </div>
+          )}
+
+          {/* Proxy Translator Upload Toggle (Default OFF) */}
+          <div className="ag-glass rounded-2xl px-4 py-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-start gap-2.5">
+                <Users className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+                <div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    代其他译者上传（为其他译者署名）
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    默认关闭；开启后可将本次上传所有 CSV 的「译者」署名统一设为目标译者昵称，并在 PR 说明中记录由你代传
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={proxyEnabled}
+                onClick={() => setProxyEnabled((v) => !v)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                  proxyEnabled ? 'bg-sky-500' : 'bg-slate-300 dark:bg-slate-600'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform ${
+                    proxyEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {proxyEnabled && (
+              <div className="mt-3 border-t border-slate-200/60 pt-3 dark:border-white/10">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  被代传译者的署名（必填 · 将实时写入下方所有文件 CSV 的「译者」行）
+                </label>
+                <input
+                  type="text"
+                  value={proxyTranslatorName}
+                  onChange={(e) => setProxyTranslatorName(e.target.value)}
+                  placeholder="请输入目标译者昵称，例如：真乃推 / 某某译者"
+                  className="ag-glass-input mt-1.5 w-full rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 dark:text-white"
+                />
+                {isProxyMissingName && (
+                  <p className="mt-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                    ⚠️ 请先填写目标译者署名，填好后方可提交
+                  </p>
+                )}
+                {isProxyAiName && (
+                  <p className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                    ❌ 人工译文提交通道禁止署名为纯 AI 模型名，请填写真实译者昵称
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Drop Zone */}
           <div
@@ -454,12 +637,27 @@ export function UploadModal({
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-slate-200/60 px-6 py-4 dark:border-white/10">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            {summary.blocked.length > 0 ? (
+            {isStrictBlocked ? (
+              <span className="font-medium text-rose-600 dark:text-rose-400">
+                当前账号未在白名单内，无法提交（请先申请加入译者白名单）
+              </span>
+            ) : isProxyMissingName ? (
+              <span className="font-medium text-amber-600 dark:text-amber-400">
+                已开启代其他译者上传，请先填写目标译者署名
+              </span>
+            ) : isProxyAiName ? (
+              <span className="font-medium text-rose-600 dark:text-rose-400">
+                目标译者署名不能为纯 AI 模型名
+              </span>
+            ) : summary.blocked.length > 0 ? (
               <span className="font-medium text-rose-600 dark:text-rose-400">
                 存在 {summary.blocked.length} 份文件被权限保护拦截或含错误，请移除或修复后再提交
               </span>
             ) : (
-              <span>已就绪 {summary.ready.length} 份规范译文</span>
+              <span>
+                已就绪 {summary.ready.length} 份规范译文
+                {proxyEnabled && proxyNameTrimmed ? `（代「${proxyNameTrimmed}」署名上传）` : ''}
+              </span>
             )}
           </div>
           <div className="flex items-center gap-2.5">
@@ -474,6 +672,9 @@ export function UploadModal({
               type="button"
               disabled={
                 submitting ||
+                isStrictBlocked ||
+                isProxyMissingName ||
+                isProxyAiName ||
                 summary.ready.length === 0 ||
                 summary.blocked.length > 0 ||
                 !renameConfirmed
@@ -482,7 +683,9 @@ export function UploadModal({
               className="ag-accent-btn inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              确认统一命名并留名提交至 GitHub
+              {proxyEnabled && proxyNameTrimmed
+                ? `代「${proxyNameTrimmed}」署名并提交至 GitHub`
+                : '确认统一命名并留名提交至 GitHub'}
             </button>
           </div>
         </div>

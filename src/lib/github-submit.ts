@@ -66,9 +66,11 @@ export async function submitTranslationsToGitHub(params: {
   session: AuthSession;
   settings: AppSettings;
   titleSummary: string;
+  proxyTranslatorName?: string;
   onProgress?: (ev: SubmitProgressEvent) => void;
 }): Promise<SubmissionResult> {
-  const { files, session, settings, titleSummary, onProgress } = params;
+  const { files, session, settings, titleSummary, proxyTranslatorName, onProgress } = params;
+  const proxyName = (proxyTranslatorName ?? '').trim();
   const upstreamOwner = settings.dataRepoOwner;
   const upstreamRepo = settings.dataRepoName;
   const userLogin = session.user.login;
@@ -178,7 +180,9 @@ export async function submitTranslationsToGitHub(params: {
 
   const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
   const branchName = `submit/${userLogin}/${stamp}`;
-  const commitMsg = `feat(story): submit ${files.length} translations (${titleSummary}) by ${session.translatorDisplayName}`;
+  const commitMsg = proxyName
+    ? `feat(story): submit ${files.length} translations (${titleSummary}) for ${proxyName} (uploaded by @${userLogin})`
+    : `feat(story): submit ${files.length} translations (${titleSummary}) by ${session.translatorDisplayName}`;
 
   const newCommit = await ghApi<{ sha: string }>(
     `/repos/${targetOwner}/${targetRepo}/git/commits`,
@@ -211,12 +215,18 @@ export async function submitTranslationsToGitHub(params: {
     .join('\n');
 
   const prBody = [
-    `由 **SC Translation Studio** 自动生成的标准译文投稿（译者：\`${session.translatorDisplayName}\` / @${userLogin}）。`,
+    proxyName
+      ? `由 **SC Translation Studio** 自动生成的标准译文投稿（**代其他译者 \`${proxyName}\` 上传** · 提交账号：@${userLogin} · CSV 译者行已署名为 \`${proxyName}\`）。`
+      : `由 **SC Translation Studio** 自动生成的标准译文投稿（译者：\`${session.translatorDisplayName}\` / @${userLogin}）。`,
     '',
     '| 逻辑路径 (`info`) | 规范归档路径 | 译者署名 | 格式检查 |',
     '|---|---|---|---|',
     tableRows,
   ].join('\n');
+
+  const prTitle = proxyName
+    ? `${titleSummary}（${files.length} 话 · 代 ${proxyName} 上传）`
+    : `${titleSummary}（${files.length} 话 · ${session.translatorDisplayName}）`;
 
   const pr = await ghApi<{ number: number; html_url: string }>(
     `/repos/${upstreamOwner}/${upstreamRepo}/pulls`,
@@ -224,7 +234,7 @@ export async function submitTranslationsToGitHub(params: {
     {
       method: 'POST',
       body: JSON.stringify({
-        title: `${titleSummary}（${files.length} 话 · ${session.translatorDisplayName}）`,
+        title: prTitle,
         head: isOwner ? branchName : `${targetOwner}:${branchName}`,
         base: 'main',
         body: prBody,

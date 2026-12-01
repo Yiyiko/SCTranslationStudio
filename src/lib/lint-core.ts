@@ -350,6 +350,7 @@ export function stageSubmissionFile(params: {
   currentUserId: number | null;
   currentUserLogin: string | null;
   fallbackTranslatorName: string;
+  overrideTranslatorName?: string;
   forcedStory?: CatalogStoryEntry | null;
 }): StagedSubmissionFile {
   const {
@@ -360,6 +361,7 @@ export function stageSubmissionFile(params: {
     currentUserId,
     currentUserLogin,
     fallbackTranslatorName,
+    overrideTranslatorName,
     forcedStory,
   } = params;
 
@@ -389,8 +391,10 @@ export function stageSubmissionFile(params: {
   }
 
   const resolvedInfo = matchedStory?.infoPath ?? parsed.infoPath;
-  const resolvedTranslator =
-    parsed.translator && !isPureAiTranslator(parsed.translator)
+  const trimmedOverride = (overrideTranslatorName ?? '').trim();
+  const resolvedTranslator = trimmedOverride
+    ? trimmedOverride
+    : parsed.translator && !isPureAiTranslator(parsed.translator)
       ? parsed.translator
       : fallbackTranslatorName || currentUserLogin || '';
 
