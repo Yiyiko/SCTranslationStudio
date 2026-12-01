@@ -1,8 +1,20 @@
-import { useState } from 'react';
-import { Calendar, Download, FileArchive, FileText, Loader2, Upload, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Calendar,
+  Download,
+  FileArchive,
+  FileText,
+  Hash,
+  Image as ImageIcon,
+  Loader2,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   exportChapterTemplatesZip,
   fetchRawTemplateCsv,
+  getCardAssetUrl,
   triggerFileDownload,
 } from '../lib/data-service';
 import type {
@@ -20,6 +32,7 @@ interface ChapterDrawerProps {
   session: AuthSession | null;
   onClose: () => void;
   onOpenUpload: (targetStories: CatalogStoryEntry[], contextTitle: string) => void;
+  onOpenTxtImport: (story: CatalogStoryEntry) => void;
   onToast: (msg: string) => void;
 }
 
@@ -30,15 +43,28 @@ export function ChapterDrawer({
   session,
   onClose,
   onOpenUpload,
+  onOpenTxtImport,
   onToast,
 }: ChapterDrawerProps) {
   const [includeAiDraft, setIncludeAiDraft] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [singleBusyId, setSingleBusyId] = useState<string | null>(null);
+  const [showFesArt, setShowFesArt] = useState(false);
+  const [artFailed, setArtFailed] = useState(false);
+
+  useEffect(() => {
+    setShowFesArt(false);
+    setArtFailed(false);
+  }, [chapter?.chapterKey]);
 
   if (!chapter) return null;
 
-  const sortedStories = [...stories].sort((a, b) => a.part.localeCompare(b.part) || a.storyId.localeCompare(b.storyId));
+  const sortedStories = [...stories].sort(
+    (a, b) => a.part.localeCompare(b.part) || a.storyId.localeCompare(b.storyId),
+  );
+
+  const activeArtPath = showFesArt && chapter.fesArtPath ? chapter.fesArtPath : chapter.cardArtPath;
+  const activeArtUrl = getCardAssetUrl(activeArtPath, settings);
 
   const handleExportZip = async () => {
     setZipBusy(true);
@@ -72,19 +98,60 @@ export function ChapterDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/35 backdrop-blur-[2px]">
-      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-        {/* Drawer Header */}
-        <div className="border-b border-slate-100 px-6 py-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+    <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/45 backdrop-blur-sm">
+      <div className="ag-glass-strong flex h-full w-full max-w-2xl flex-col shadow-2xl">
+        {/* HD Card Artwork Hero Banner (from sc-viewer.top) */}
+        {activeArtUrl && !artFailed && (
+          <div className="relative h-48 w-full shrink-0 overflow-hidden bg-slate-900 sm:h-56">
+            <img
+              src={activeArtUrl}
+              alt={chapter.title}
+              className="h-full w-full object-cover object-center transition duration-500"
+              onError={() => setArtFailed(true)}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
+            <button
+              onClick={onClose}
+              className="absolute right-4 top-4 rounded-xl bg-black/45 p-2 text-white backdrop-blur-md transition hover:bg-black/65"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {chapter.fesArtPath && (
+              <div className="absolute left-4 top-4 flex items-center gap-1 rounded-xl bg-black/45 p-1 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => setShowFesArt(false)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    !showFesArt ? 'bg-white text-slate-900' : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <ImageIcon className="h-3 w-3" />
+                  普通卡面
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowFesArt(true)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    showFesArt ? 'bg-white text-slate-900' : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3 text-amber-500" />
+                  Fes 觉醒
+                </button>
+              </div>
+            )}
+            <div className="absolute bottom-3.5 left-6 right-6 text-white">
+              <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-white/80">
+                <span className="rounded-md bg-white/15 px-2 py-0.5 font-medium backdrop-blur">
                   {chapter.typeLabel}
                 </span>
-                {chapter.charNameZh && (
-                  <span className="font-medium text-slate-700">{chapter.charNameZh}</span>
+                {chapter.cardCode && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-black/40 px-2 py-0.5 font-mono text-[11px]">
+                    <Hash className="h-3 w-3" />
+                    {chapter.cardCode}
+                  </span>
                 )}
+                {chapter.charNameJp && <span className="font-semibold">{chapter.charNameJp}</span>}
                 {chapter.releaseDate && (
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="h-3.5 w-3.5" />
@@ -92,29 +159,65 @@ export function ChapterDrawer({
                   </span>
                 )}
               </div>
-              <h2 className="truncate text-lg font-bold text-slate-900">{chapter.title}</h2>
-              <p className="mt-1 text-xs text-slate-500">
-                共 {chapter.totalStories} 话 · 人工全译 {chapter.humanFullCount} · 仅 AI 待补翻{' '}
-                <span className="font-semibold text-violet-700">{chapter.aiOnlyCount}</span> · 未译{' '}
-                {chapter.untranslatedCount}
-              </p>
+              <h2 className="truncate text-lg font-bold drop-shadow">{chapter.title}</h2>
             </div>
-            <button
-              onClick={onClose}
-              className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X className="h-5 w-5" />
-            </button>
           </div>
+        )}
+
+        {/* Drawer Header (when no artwork, or stats + action bar) */}
+        <div className="border-b border-slate-200/60 px-6 py-4 dark:border-white/10">
+          {(!activeArtUrl || artFailed) && (
+            <div className="mb-3 flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="ag-glass-pill rounded-md px-2 py-0.5 font-medium text-slate-700 dark:text-slate-200">
+                    {chapter.typeLabel}
+                  </span>
+                  {chapter.cardCode && (
+                    <span className="ag-glass-pill inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 font-mono text-[11px] text-sky-700 dark:text-sky-300">
+                      <Hash className="h-3 w-3" />
+                      {chapter.cardCode}
+                    </span>
+                  )}
+                  {chapter.charNameJp && (
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      {chapter.charNameJp}
+                    </span>
+                  )}
+                  {chapter.releaseDate && (
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {chapter.releaseDate}
+                    </span>
+                  )}
+                </div>
+                <h2 className="truncate text-lg font-bold text-slate-900 dark:text-white">
+                  {chapter.title}
+                </h2>
+              </div>
+              <button
+                onClick={onClose}
+                className="rounded-xl p-2 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          )}
+
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            共 {chapter.totalStories} 话 · 人工全译 {chapter.humanFullCount} · 仅 AI 待补翻{' '}
+            <span className="font-semibold text-violet-600 dark:text-violet-300">{chapter.aiOnlyCount}</span> · 未译{' '}
+            {chapter.untranslatedCount}
+          </p>
 
           {/* Batch Action Strip */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3">
-            <label className="flex items-center gap-2 text-xs text-slate-600">
+          <div className="ag-glass mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3">
+            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={includeAiDraft}
                 onChange={(e) => setIncludeAiDraft(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-300 text-sky-600"
+                className="h-3.5 w-3.5 rounded accent-sky-500"
               />
               导出时附带 AI 参考译文（默认仅导出空白原文）
             </label>
@@ -123,15 +226,19 @@ export function ChapterDrawer({
                 type="button"
                 disabled={zipBusy}
                 onClick={() => void handleExportZip()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
+                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-white/75 disabled:opacity-50 dark:text-slate-100 dark:hover:bg-white/15"
               >
-                {zipBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileArchive className="h-3.5 w-3.5 text-sky-600" />}
-                一键导出整卡原文 (.zip)
+                {zipBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileArchive className="h-3.5 w-3.5 text-sky-500" />
+                )}
+                整卡原文 (.zip)
               </button>
               <button
                 type="button"
                 onClick={() => onOpenUpload(sortedStories, chapter.title)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-700"
+                className="ag-accent-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white"
               >
                 <Upload className="h-3.5 w-3.5" />
                 提交本卡译文
@@ -141,23 +248,23 @@ export function ChapterDrawer({
         </div>
 
         {/* Episode List */}
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-6">
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
           {sortedStories.map((story) => (
             <div
               key={story.infoPath}
-              className="rounded-xl border border-slate-200/80 bg-white p-4 transition hover:border-sky-300/80 hover:shadow-xs"
+              className="ag-glass-card rounded-2xl p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+                    <span className="rounded-lg bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white dark:bg-white/15">
                       #{story.part}
                     </span>
-                    <span className="truncate text-sm font-semibold text-slate-900">
+                    <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                       {story.title}
                     </span>
                     {story.titleZh && story.titleZh !== story.title && (
-                      <span className="text-xs text-slate-500">({story.titleZh})</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">({story.titleZh})</span>
                     )}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -168,12 +275,18 @@ export function ChapterDrawer({
                       {story.translatedLines}/{story.totalLines} 句
                     </span>
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                     <span>
-                      当前译者：<strong className="font-medium text-slate-700">{story.translator || '暂无'}</strong>
+                      当前译者：
+                      <strong className="font-medium text-slate-800 dark:text-slate-200">
+                        {story.translator || '暂无'}
+                      </strong>
                     </span>
                   </div>
-                  <div className="mt-1.5 truncate font-mono text-[11px] text-slate-400" title={story.suggestedPath}>
+                  <div
+                    className="mt-1.5 truncate font-mono text-[11px] text-slate-400"
+                    title={story.suggestedPath}
+                  >
                     规范路径：{story.dataRelPath ?? story.suggestedPath}
                   </div>
                 </div>
@@ -183,22 +296,32 @@ export function ChapterDrawer({
                     type="button"
                     disabled={!story.hasTemplate || singleBusyId === story.storyId}
                     onClick={() => void handleExportSingle(story)}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    className="ag-glass-pill inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-white/75 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-white/15"
                     title={story.hasTemplate ? '下载标准未译原文 CSV' : '仓库暂无该话原始脚本模板'}
                   >
                     {singleBusyId === story.storyId ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Download className="h-3.5 w-3.5 text-sky-600" />
+                      <Download className="h-3.5 w-3.5 text-sky-500" />
                     )}
                     导出原文
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenUpload([story], `${chapter.title} #${story.part}`)}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                    disabled={!story.hasTemplate}
+                    onClick={() => onOpenTxtImport(story)}
+                    className="ag-glass-pill inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-violet-700 hover:bg-violet-500/15 disabled:opacity-40 dark:text-violet-300"
+                    title="将纯文本 TXT 一键导入该话 CSV 的 trans 列"
                   >
                     <FileText className="h-3.5 w-3.5" />
+                    TXT 导入
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenUpload([story], `${chapter.title} #${story.part}`)}
+                    className="ag-accent-btn inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
                     上传单话
                   </button>
                 </div>

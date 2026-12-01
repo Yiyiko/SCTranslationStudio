@@ -50,6 +50,10 @@ export interface CatalogStoryEntry {
   timelineOrder: number;
   totalLines: number;
   suggestedPath: string;
+  cardCode?: string | null;
+  thumbPath?: string | null;
+  cardArtPath?: string | null;
+  fesArtPath?: string | null;
   status: StoryTranslationStatus;
   coveragePct: number;
   translatedLines: number;
@@ -74,6 +78,10 @@ export interface CatalogChapterGroup {
   releaseDate: string | null;
   year: string;
   timelineOrder: number;
+  cardCode?: string | null;
+  thumbPath?: string | null;
+  cardArtPath?: string | null;
+  fesArtPath?: string | null;
   storyIds: string[];
   totalStories: number;
   humanFullCount: number;
@@ -129,11 +137,16 @@ export interface AuthSession {
   authMode: 'device_oauth' | 'pat';
 }
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface AppSettings {
   dataRepoOwner: string;
   dataRepoName: string;
   mirrorBaseUrls: string[];
   customMirrorUrl: string;
+  cardArtBaseUrl: string;
   githubOAuthClientId: string;
   autoCheckUpdatesOnStart: boolean;
+  themeMode: ThemeMode;
+  useUnitAurora: boolean;
 }

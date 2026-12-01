@@ -22,8 +22,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'https://raw.githubusercontent.com/Yiyiko/SCTranslationData-zh/gh-pages',
   ],
   customMirrorUrl: '',
+  cardArtBaseUrl: 'https://service.sc-viewer.top/convert/cache',
   githubOAuthClientId: '',
   autoCheckUpdatesOnStart: true,
+  themeMode: 'system',
+  useUnitAurora: true,
 };
 
 export function loadSettings(): AppSettings {
@@ -201,6 +204,13 @@ export function getPortraitUrl(filename: string, settings: AppSettings): string 
 export function getRemotePortraitUrl(filename: string, settings: AppSettings): string {
   const base = getActiveMirrors(settings)[0];
   return `${base}/assets/portraits/${filename}`;
+}
+
+export function getCardAssetUrl(relPath: string | null | undefined, settings: AppSettings): string | null {
+  if (!relPath) return null;
+  if (/^https?:\/\//i.test(relPath)) return relPath;
+  const base = (settings.cardArtBaseUrl || DEFAULT_SETTINGS.cardArtBaseUrl).replace(/\/+$/, '');
+  return `${base}/${relPath.replace(/^\/+/, '')}`;
 }
 
 export async function fetchRawTemplateCsv(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lintStoryCsv, stageSubmissionFile } from '../src/lib/lint-core';
+import { importTxtIntoCsv, normalizeImportedLine } from '../src/lib/txt-import';
 import type { CatalogStoryEntry } from '../src/types/catalog';
 
 const mockStory = (overrides: Partial<CatalogStoryEntry> = {}): CatalogStoryEntry => ({
@@ -105,5 +106,48 @@ describe('SCTranslationStudio lint & staging engine', () => {
       'id,name,text,trans\n2004019010001,恋鐘,おはよう,早上好\ninfo,produce_events/200401901.json,,\n译者,AI(deepseek-v4.1-flash),,\n';
     const issues = lintStoryCsv(csv, 'test.csv');
     expect(issues.some((i) => i.rule === 'ai-in-human-tier' && i.severity === 'error')).toBe(true);
+  });
+
+  it('imports TXT lines 1-to-1 into CSV trans column with punctuation normalization and alignment detection', () => {
+    const templateCsv = [
+      'id,name,text,trans',
+      '2004019010001,恋鐘,おはよう\\n今日も頑張るばい,',
+      'select,,はい,',
+      '0000000000000,プロデューサー,わかった,',
+      'info,produce_events/200401901.json,,',
+      '译者,,,',
+    ].join('\n');
+
+    const alignedTxt = [
+      '早上好,制作人!\\n今天也要加油~...',
+      '好的',
+      '『明白』--出发吧',
+    ].join('\n');
+
+    const ok = importTxtIntoCsv({
+      templateCsvText: templateCsv,
+      rawTxt: alignedTxt,
+      translatorName: '恋钟推',
+      autoPunctuation: true,
+    });
+
+    expect(ok.aligned).toBe(true);
+    expect(ok.csvRowCount).toBe(3);
+    expect(ok.txtLineCount).toBe(3);
+    expect(ok.newlineDiffCount).toBe(0);
+    expect(ok.outputCsv).toContain('早上好，制作人！\\n今天也要加油～……');
+    expect(ok.outputCsv).toContain('“明白”——出发吧');
+    expect(ok.outputCsv).toContain('译者,恋钟推,,');
+
+    // Misaligned TXT (only 2 lines for 3 CSV rows) must flag aligned=false & missing_txt
+    const bad = importTxtIntoCsv({
+      templateCsvText: templateCsv,
+      rawTxt: '早上好\\n今天加油\n好的',
+      translatorName: '恋钟推',
+    });
+    expect(bad.aligned).toBe(false);
+    expect(bad.diffCount).toBe(-1);
+    expect(bad.previewRows[2].status).toBe('missing_txt');
+    expect(normalizeImportedLine('测试...~')).toBe('测试……～');
   });
 });

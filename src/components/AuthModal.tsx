@@ -88,21 +88,21 @@ export function AuthModal({ open, onClose, settings, onAuthenticated }: AuthModa
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
+      <div className="ag-glass-strong w-full max-w-lg overflow-hidden rounded-3xl">
+        <div className="flex items-center justify-between border-b border-slate-200/60 px-6 py-4 dark:border-white/10">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900">
               <Github className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900">登录 GitHub 译者账号</h2>
-              <p className="text-xs text-slate-500">提交的译文将以本人身份 Commit 并在新仓库 Contributors 留名</p>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">登录 GitHub 译者账号</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">提交的译文将以本人身份 Commit 并在新仓库 Contributors 留名</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-black/5 hover:text-slate-600 dark:hover:bg-white/10"
           >
             <X className="h-5 w-5" />
           </button>

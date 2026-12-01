@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import {
   AlertTriangle,
@@ -28,6 +28,7 @@ interface UploadModalProps {
   onClose: () => void;
   contextTitle: string;
   targetStories: CatalogStoryEntry[];
+  preloadedFile?: { name: string; content: string } | null;
   catalogByInfo: Map<string, CatalogStoryEntry>;
   catalogByStoryId: Map<string, CatalogStoryEntry>;
   session: AuthSession | null;
@@ -41,6 +42,7 @@ export function UploadModal({
   onClose,
   contextTitle,
   targetStories,
+  preloadedFile,
   catalogByInfo,
   catalogByStoryId,
   session,
@@ -57,6 +59,24 @@ export function UploadModal({
   const [result, setResult] = useState<SubmissionResult | null>(null);
   const [submitError, setSubmitError] = useState('');
   const [expandedFileIdx, setExpandedFileIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open || !preloadedFile) return;
+    const forcedSingle = targetStories.length === 1 ? targetStories[0] : null;
+    const item = stageSubmissionFile({
+      originalName: preloadedFile.name,
+      rawContent: preloadedFile.content,
+      catalogByInfo,
+      catalogByStoryId,
+      currentUserId: session?.user.id ?? null,
+      currentUserLogin: session?.user.login ?? null,
+      fallbackTranslatorName: session?.translatorDisplayName ?? '',
+      forcedStory: forcedSingle,
+    });
+    setStaged([item]);
+    setResult(null);
+    setSubmitError('');
+  }, [open, preloadedFile, targetStories, catalogByInfo, catalogByStoryId, session]);
 
   const summary = useMemo(() => {
     const blocked = staged.filter(
@@ -171,21 +191,21 @@ export function UploadModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
+      <div className="ag-glass-strong flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-slate-200/60 px-6 py-4 dark:border-white/10">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               译文快捷上传 · 自动重命名与规范校验
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {contextTitle ? `当前定位：${contextTitle} · ` : ''}支持直接拖入整卡 .zip 压缩包或多选 .csv，自动检测重命名、归属权保护并留名提交
             </p>
           </div>
           <button
             onClick={resetAndClose}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-black/5 hover:text-slate-600 dark:hover:bg-white/10"
           >
             <X className="h-5 w-5" />
           </button>
@@ -432,10 +452,10 @@ export function UploadModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-4">
-          <div className="text-xs text-slate-500">
+        <div className="flex items-center justify-between border-t border-slate-200/60 px-6 py-4 dark:border-white/10">
+          <div className="text-xs text-slate-500 dark:text-slate-400">
             {summary.blocked.length > 0 ? (
-              <span className="font-medium text-rose-600">
+              <span className="font-medium text-rose-600 dark:text-rose-400">
                 存在 {summary.blocked.length} 份文件被权限保护拦截或含错误，请移除或修复后再提交
               </span>
             ) : (
@@ -446,7 +466,7 @@ export function UploadModal({
             <button
               type="button"
               onClick={resetAndClose}
-              className="rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200/70"
+              className="rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10"
             >
               关闭
             </button>
@@ -459,7 +479,7 @@ export function UploadModal({
                 !renameConfirmed
               }
               onClick={() => void handleSubmit()}
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+              className="ag-accent-btn inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               确认统一命名并留名提交至 GitHub

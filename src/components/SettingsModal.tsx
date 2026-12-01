@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { RefreshCw, Save, Settings, Sparkles, X } from 'lucide-react';
+import { Monitor, Moon, RefreshCw, Save, Settings, Sparkles, Sun, X } from 'lucide-react';
 import { APP_VERSION, type AppUpdateInfo } from '../lib/updater';
-import type { AppSettings } from '../types/catalog';
+import type { AppSettings, ThemeMode } from '../types/catalog';
 
 interface SettingsModalProps {
   open: boolean;
@@ -47,109 +47,169 @@ export function SettingsModal({
     }
   };
 
+  const themeOptions: Array<{ key: ThemeMode; label: string; icon: typeof Monitor }> = [
+    { key: 'system', label: '跟随系统主题', icon: Monitor },
+    { key: 'light', label: '浅色液态玻璃', icon: Sun },
+    { key: 'dark', label: '深色液态玻璃', icon: Moon },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
+      <div className="ag-glass-strong w-full max-w-lg overflow-hidden rounded-3xl">
+        <div className="flex items-center justify-between border-b border-slate-200/60 px-6 py-4 dark:border-white/10">
           <div className="flex items-center gap-2">
-            <Settings className="h-5 w-5 text-sky-600" />
-            <h2 className="text-base font-semibold text-slate-900">数据源、热更新与 OAuth 设置</h2>
+            <Settings className="h-5 w-5 text-sky-500" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              液态玻璃主题、数据源与更新设置
+            </h2>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+          <button
+            onClick={onClose}
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-black/5 dark:hover:bg-white/10"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="space-y-4 p-6">
+          {/* Theme Mode Picker */}
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+              外观与主题模式（自动适配系统明暗与强调色）
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {themeOptions.map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setDraft({ ...draft, themeMode: key })}
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl border p-3 text-xs font-semibold transition ${
+                    draft.themeMode === key
+                      ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                      : 'ag-glass-pill text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="mt-2.5 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={draft.useUnitAurora}
+                onChange={(e) => setDraft({ ...draft, useUnitAurora: e.target.checked })}
+                className="h-4 w-4 rounded accent-sky-500"
+              />
+              选中组合时自动切换极光玻璃应援光晕（关闭则始终跟随系统强调色）
+            </label>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">目标数据仓库 Owner</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                目标数据仓库 Owner
+              </label>
               <input
                 type="text"
                 value={draft.dataRepoOwner}
                 onChange={(e) => setDraft({ ...draft, dataRepoOwner: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                className="ag-glass-input w-full rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">目标数据仓库名称</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                目标数据仓库名称
+              </label>
               <input
                 type="text"
                 value={draft.dataRepoName}
                 onChange={(e) => setDraft({ ...draft, dataRepoName: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                className="ag-glass-input w-full rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              自定义加速镜像地址（可选，优先于默认 GitHub Pages / jsDelivr）
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              高清卡图源基址（默认对接 sc-viewer.top 缓存库）
+            </label>
+            <input
+              type="text"
+              value={draft.cardArtBaseUrl}
+              onChange={(e) => setDraft({ ...draft, cardArtBaseUrl: e.target.value })}
+              className="ag-glass-input w-full rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              自定义索引加速镜像地址（可选）
             </label>
             <input
               type="text"
               value={draft.customMirrorUrl}
               onChange={(e) => setDraft({ ...draft, customMirrorUrl: e.target.value })}
-              placeholder="例如：https://yiyiko.github.io/SCTranslationData-zh 或本地调试地址"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              placeholder="例如：https://yiyiko.github.io/SCTranslationData-zh"
+              className="ag-glass-input w-full rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              GitHub OAuth App Client ID（可选，用于免 Token 设备码一键登录）
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              GitHub OAuth App Client ID（可选）
             </label>
             <input
               type="text"
               value={draft.githubOAuthClientId}
               onChange={(e) => setDraft({ ...draft, githubOAuthClientId: e.target.value })}
               placeholder="Ov23li..."
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm"
+              className="ag-glass-input w-full rounded-xl px-3 py-2 font-mono text-sm text-slate-800 dark:text-slate-100"
             />
           </div>
 
-          <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+          <label className="ag-glass flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200">
             <input
               type="checkbox"
               checked={draft.autoCheckUpdatesOnStart}
               onChange={(e) => setDraft({ ...draft, autoCheckUpdatesOnStart: e.target.checked })}
-              className="h-4 w-4 rounded border-slate-300 text-sky-600"
+              className="h-4 w-4 rounded accent-sky-500"
             />
-            每次启动自动检测资源索引热更新与客户端新版本
+            每次启动自动检测资源索引热更新与客户端新版本（每日 11:30 自动同步新卡）
           </label>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/60 pt-4 dark:border-white/10">
             <button
               type="button"
               onClick={() => void onForceHotUpdate()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white/70 dark:text-slate-200 dark:hover:bg-white/10"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5 text-sky-500" />
               立即热更资源索引
             </button>
             <button
               type="button"
               disabled={checking}
               onClick={() => void handleAppUpdateCheck()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white/70 dark:text-slate-200 dark:hover:bg-white/10"
             >
-              <Sparkles className="h-3.5 w-3.5 text-sky-600" />
+              <Sparkles className="h-3.5 w-3.5 text-sky-500" />
               检测客户端更新 (v{APP_VERSION})
             </button>
           </div>
-          {updateMsg && <p className="text-xs text-sky-700">{updateMsg}</p>}
+          {updateMsg && <p className="text-xs text-sky-600 dark:text-sky-400">{updateMsg}</p>}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              className="rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10"
             >
               取消
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+              className="ag-accent-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
             >
               <Save className="h-3.5 w-3.5" />
               保存设置

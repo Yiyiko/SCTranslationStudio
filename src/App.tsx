@@ -6,26 +6,32 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
-  Download,
   ExternalLink,
   FileArchive,
+  FileText,
   Github,
+  Hash,
   Loader2,
   LogOut,
+  Monitor,
+  Moon,
   RefreshCw,
   Search,
   Settings,
   Sparkles,
+  Sun,
   Upload,
   UserCheck,
 } from 'lucide-react';
 import { AuthModal } from './components/AuthModal';
 import { ChapterDrawer } from './components/ChapterDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { TxtToCsvModal } from './components/TxtToCsvModal';
 import { UploadModal } from './components/UploadModal';
 import {
   checkAndSyncHotUpdate,
   exportChapterTemplatesZip,
+  getCardAssetUrl,
   getPortraitUrl,
   getRemotePortraitUrl,
   loadCachedCatalog,
@@ -33,6 +39,7 @@ import {
   saveSettings,
 } from './lib/data-service';
 import { loadAuthSession, saveAuthSession } from './lib/github-auth';
+import { applyThemeToDocument } from './lib/theme';
 import { APP_VERSION, checkAppBinaryUpdate, type AppUpdateInfo } from './lib/updater';
 import type {
   AppSettings,
@@ -42,6 +49,7 @@ import type {
   CatalogStoryEntry,
   RepoManifest,
   StorySubCategory,
+  ThemeMode,
 } from './types/catalog';
 
 type StatusFilter = 'all' | 'ai_only' | 'need_work' | 'human_full' | 'mine';
@@ -66,9 +74,9 @@ export default function App() {
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [toast, setToast] = useState('');
 
-  // 4-Level Navigation State (imas-story style: Unit -> Character -> SubCategory & Chronological Timeline -> Chapter Drawer)
+  // 4-Level Navigation State (imas-story style: Unit -> Idol -> SubCategory & Chronological Timeline -> Drawer)
   const [selectedUnitId, setSelectedUnitId] = useState<string>('all');
-  const [selectedCharId, setSelectedCharId] = useState<string>('all'); // 'all' | '__unit_events__' | char.id
+  const [selectedCharId, setSelectedCharId] = useState<string>('all');
   const [subCategory, setSubCategory] = useState<'all' | StorySubCategory>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -82,7 +90,12 @@ export default function App() {
     open: boolean;
     stories: CatalogStoryEntry[];
     title: string;
-  }>({ open: false, stories: [], title: '' });
+    preloadedFile?: { name: string; content: string } | null;
+  }>({ open: false, stories: [], title: '', preloadedFile: null });
+  const [txtModalState, setTxtModalState] = useState<{
+    open: boolean;
+    story: CatalogStoryEntry | null;
+  }>({ open: false, story: null });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickZipKey, setQuickZipKey] = useState<string | null>(null);
@@ -93,6 +106,38 @@ export default function App() {
       setToast((prev) => (prev === msg ? '' : prev));
     }, 4500);
   }, []);
+
+  const activeUnit = useMemo(
+    () => catalog?.units.find((u) => u.id === selectedUnitId) ?? null,
+    [catalog, selectedUnitId],
+  );
+
+  // Apply Antigravity Liquid Glass theme + live system color-scheme listener
+  useEffect(() => {
+    const aurora = settings.useUnitAurora && activeUnit ? activeUnit.color : null;
+    applyThemeToDocument(settings.themeMode, aurora);
+
+    if (settings.themeMode !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyThemeToDocument('system', aurora);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [settings.themeMode, settings.useUnitAurora, activeUnit]);
+
+  const cycleThemeMode = () => {
+    const order: ThemeMode[] = ['system', 'light', 'dark'];
+    const nextMode = order[(order.indexOf(settings.themeMode) + 1) % order.length];
+    const next = { ...settings, themeMode: nextMode };
+    saveSettings(next);
+    setSettings(next);
+    showToast(
+      nextMode === 'system'
+        ? '主题已切换为：跟随系统自动适配'
+        : nextMode === 'light'
+          ? '主题已切换为：浅色液态玻璃'
+          : '主题已切换为：深色液态玻璃',
+    );
+  };
 
   const runHotUpdate = useCallback(
     async (cfg: AppSettings, force = false) => {
@@ -110,7 +155,7 @@ export default function App() {
           showToast(
             delta && delta > 0
               ? `资源索引已热更新：新增 ${delta} 篇人工全译剧情！`
-              : `已热更新最新资源索引（共 ${res.catalog.stats.totalStories} 段剧情）`,
+              : `已热更新最新资源索引（共 ${res.catalog.stats.totalStories.toLocaleString()} 段剧情）`,
           );
         }
       } catch (e) {
@@ -122,7 +167,6 @@ export default function App() {
     [showToast],
   );
 
-  // Startup lifecycle: instant cache paint -> silent hot-update -> binary update check
   useEffect(() => {
     let active = true;
     (async () => {
@@ -147,7 +191,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fast lookup indexes
+  // Lookup maps
   const { storiesByChapter, catalogByInfo, catalogByStoryId } = useMemo(() => {
     const byChap = new Map<string, CatalogStoryEntry[]>();
     const byInfo = new Map<string, CatalogStoryEntry>();
@@ -164,7 +208,6 @@ export default function App() {
     return { storiesByChapter: byChap, catalogByInfo: byInfo, catalogByStoryId: byId };
   }, [catalog]);
 
-  // Unit & Character aggregated stats
   const unitStats = useMemo(() => {
     const map = new Map<string, { total: number; human: number; ai: number }>();
     if (!catalog) return map;
@@ -192,17 +235,11 @@ export default function App() {
     return map;
   }, [catalog]);
 
-  const activeUnit = useMemo(
-    () => catalog?.units.find((u) => u.id === selectedUnitId) ?? null,
-    [catalog, selectedUnitId],
-  );
-
   const visibleCharacters = useMemo(() => {
     if (!catalog || selectedUnitId === 'all') return [];
     return catalog.characters.filter((c) => c.unitId === selectedUnitId);
   }, [catalog, selectedUnitId]);
 
-  // Years available for current selection
   const availableYears = useMemo(() => {
     if (!catalog) return [];
     const set = new Set<string>();
@@ -219,7 +256,7 @@ export default function App() {
     });
   }, [catalog, selectedUnitId, selectedCharId]);
 
-  // Filtered & chronologically sorted chapters
+  // Filtered & chronologically sorted chapters (supports 10-digit cardCode search + JP/ZH alias search)
   const filteredChapters = useMemo(() => {
     if (!catalog) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -247,13 +284,15 @@ export default function App() {
         const eps = storiesByChapter.get(ch.chapterKey) ?? [];
         const hitChapter =
           ch.title.toLowerCase().includes(q) ||
-          (ch.charNameZh?.toLowerCase().includes(q) ?? false) ||
+          (ch.cardCode?.toLowerCase().includes(q) ?? false) ||
           (ch.charNameJp?.toLowerCase().includes(q) ?? false) ||
+          (ch.charNameZh?.toLowerCase().includes(q) ?? false) ||
           ch.translators.some((t) => t.toLowerCase().includes(q));
         if (hitChapter) return true;
         return eps.some(
           (e) =>
             e.storyId.includes(q) ||
+            (e.cardCode?.includes(q) ?? false) ||
             e.title.toLowerCase().includes(q) ||
             e.titleZh.toLowerCase().includes(q) ||
             e.translator.toLowerCase().includes(q),
@@ -263,14 +302,12 @@ export default function App() {
       return true;
     });
 
-    const sorted = [...list].sort((a, b) => {
+    return [...list].sort((a, b) => {
       const da = a.releaseDate ?? (sortOrder === 'desc' ? '0000-00-00' : '9999-99-99');
       const db = b.releaseDate ?? (sortOrder === 'desc' ? '0000-00-00' : '9999-99-99');
       if (da !== db) return sortOrder === 'desc' ? db.localeCompare(da) : da.localeCompare(db);
       return sortOrder === 'desc' ? b.timelineOrder - a.timelineOrder : a.timelineOrder - b.timelineOrder;
     });
-
-    return sorted;
   }, [
     catalog,
     selectedUnitId,
@@ -311,44 +348,39 @@ export default function App() {
     }
   };
 
-  const themeAccent = activeUnit?.color ?? '#0284c7';
+  const ThemeIcon =
+    settings.themeMode === 'system' ? Monitor : settings.themeMode === 'dark' ? Moon : Sun;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50">
-      {/* Subtle Top Unit Color Strip */}
-      <div
-        className="h-1 w-full transition-colors duration-300"
-        style={{ backgroundColor: themeAccent }}
-      />
-
-      {/* Sticky Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <div className="ag-canvas text-slate-900 dark:text-slate-100">
+      {/* Floating Antigravity Liquid Glass Top Navbar */}
+      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6">
+        <div className="ag-glass-strong mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5">
           <div className="flex items-center gap-3">
             <img
               src={getPortraitUrl('unit_283.webp', settings)}
               alt="283"
-              className="h-8 w-auto object-contain"
+              className="h-8 w-auto object-contain drop-shadow-xs dark:brightness-110"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = 'none';
               }}
             />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-slate-900">
+                <h1 className="text-sm font-bold tracking-tight text-slate-900 sm:text-base dark:text-white">
                   SC Translation Studio
                 </h1>
-                <span className="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200">
+                <span className="ag-glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">
                   v{APP_VERSION}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">
-                闪耀色彩汉化协作管理台 · {settings.dataRepoOwner}/{settings.dataRepoName}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {settings.dataRepoOwner}/{settings.dataRepoName} · 每日 11:30 同步 sc-viewer
               </p>
             </div>
           </div>
 
-          {/* Global Instant Search */}
+          {/* Global Instant Search (Card Code / Name / Idol / Story ID / Translator) */}
           <div className="relative order-3 w-full md:order-2 md:max-w-md md:flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -358,41 +390,61 @@ export default function App() {
                 setSearchQuery(e.target.value);
                 setVisibleLimit(60);
               }}
-              placeholder="秒搜卡名、活动名、角色、剧情 ID、译者昵称..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-4 text-sm text-slate-800 transition focus:border-sky-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+              placeholder="搜卡片编号(1040250100)、卡名、偶像、剧情ID、译者..."
+              className="ag-glass-input w-full rounded-xl py-2 pl-10 pr-4 text-xs text-slate-800 placeholder:text-slate-400 sm:text-sm dark:text-slate-100"
             />
           </div>
 
-          {/* Right Action Buttons */}
-          <div className="order-2 flex items-center gap-2 md:order-3">
+          {/* Right Action Pills */}
+          <div className="order-2 flex items-center gap-1.5 sm:gap-2 md:order-3">
+            <button
+              type="button"
+              onClick={() => setTxtModalState({ open: true, story: null })}
+              className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-violet-700 transition hover:bg-violet-500/15 dark:text-violet-300"
+              title="将纯文本 TXT 一键按行导入 CSV 的 trans 列"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">TXT→CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setUploadState({ open: true, stories: [], title: '', preloadedFile: null })
+              }
+              className="ag-accent-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white transition"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">上传译文包</span>
+            </button>
+
             <button
               type="button"
               onClick={() => void runHotUpdate(settings, true)}
               disabled={syncing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              title={manifest ? `当前索引提交 ${manifest.commit} · 点击强制热更新` : '刷新资源索引'}
+              className="ag-glass-pill inline-flex items-center justify-center rounded-xl p-2 text-slate-600 transition hover:bg-white/75 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-white/15"
+              title={manifest ? `当前提交 ${manifest.commit} · 点击强制热更新` : '热更新索引'}
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-sky-600 ${syncing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{syncing ? '热更中...' : '热更索引'}</span>
+              <RefreshCw className={`h-4 w-4 text-sky-500 ${syncing ? 'animate-spin' : ''}`} />
             </button>
 
             <button
               type="button"
-              onClick={() => setUploadState({ open: true, stories: [], title: '' })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-700"
+              onClick={cycleThemeMode}
+              className="ag-glass-pill inline-flex items-center justify-center rounded-xl p-2 text-slate-600 transition hover:bg-white/75 dark:text-slate-300 dark:hover:bg-white/15"
+              title={`切换外观（当前：${settings.themeMode === 'system' ? '跟随系统' : settings.themeMode === 'dark' ? '深色玻璃' : '浅色玻璃'}）`}
             >
-              <Upload className="h-3.5 w-3.5" />
-              上传译文包
+              <ThemeIcon className="h-4 w-4" />
             </button>
 
             {session ? (
-              <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-1 pl-1.5 pr-2.5">
+              <div className="ag-glass-pill flex items-center gap-1.5 rounded-xl py-1 pl-1.5 pr-2">
                 <img
                   src={session.user.avatar_url}
                   alt={session.user.login}
                   className="h-6 w-6 rounded-full"
                 />
-                <span className="max-w-[90px] truncate text-xs font-semibold text-slate-800">
+                <span className="hidden max-w-[84px] truncate text-xs font-semibold sm:inline">
                   {session.translatorDisplayName}
                 </span>
                 <button
@@ -402,7 +454,7 @@ export default function App() {
                     setSession(null);
                     showToast('已退出 GitHub 登录');
                   }}
-                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  className="rounded p-0.5 text-slate-400 hover:bg-black/10 hover:text-slate-700 dark:hover:bg-white/15 dark:hover:text-white"
                   title="退出登录"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -412,18 +464,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
               >
                 <Github className="h-3.5 w-3.5" />
-                登录留名
+                登录
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
-              title="数据源与更新设置"
+              className="ag-glass-pill rounded-xl p-2 text-slate-600 transition hover:bg-white/75 dark:text-slate-300 dark:hover:bg-white/15"
+              title="主题、数据源与更新设置"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -431,19 +483,19 @@ export default function App() {
         </div>
       </header>
 
-      {/* Binary App Auto-Update Notification Banner */}
+      {/* Binary App Auto-Update Banner */}
       {appUpdate?.hasUpdate && (
-        <div className="border-b border-sky-200 bg-sky-50 px-4 py-2.5">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs text-sky-900">
+        <div className="mx-auto mt-3 max-w-7xl px-3 sm:px-6">
+          <div className="ag-glass flex flex-wrap items-center justify-between gap-2 rounded-2xl border-sky-500/35 px-4 py-2.5 text-xs text-sky-900 dark:text-sky-200">
             <span className="flex items-center gap-2 font-medium">
-              <Sparkles className="h-4 w-4 text-sky-600" />
+              <Sparkles className="h-4 w-4 text-sky-500" />
               检测到客户端新版本 <strong>v{appUpdate.latestVersion}</strong>（当前 v{appUpdate.currentVersion}）
             </span>
             {appUpdate.canInstallInApp && appUpdate.installFn ? (
               <button
                 type="button"
                 onClick={() => void appUpdate.installFn?.()}
-                className="rounded-lg bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-700"
+                className="ag-accent-btn rounded-xl px-3 py-1 font-semibold text-white"
               >
                 一键下载并重启更新
               </button>
@@ -452,7 +504,7 @@ export default function App() {
                 href={appUpdate.downloadUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-700"
+                className="ag-accent-btn inline-flex items-center gap-1 rounded-xl px-3 py-1 font-semibold text-white"
               >
                 前往下载新版
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -462,16 +514,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+      {/* Main Workspace */}
+      <main className="mx-auto max-w-7xl space-y-6 px-3 py-5 sm:px-6">
         {syncError && !catalog && (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-sm text-rose-800">
+          <div className="ag-glass rounded-3xl border-rose-500/30 p-8 text-center text-sm text-rose-700 dark:text-rose-300">
             <p className="font-semibold">无法连接汉化资源仓库索引</p>
-            <p className="mt-1 text-xs text-rose-600">{syncError}</p>
+            <p className="mt-1 text-xs opacity-80">{syncError}</p>
             <button
               type="button"
               onClick={() => void runHotUpdate(settings, true)}
-              className="mt-3 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
             >
               重试拉取
             </button>
@@ -479,27 +531,25 @@ export default function App() {
         )}
 
         {!catalog && !syncError && (
-          <div className="flex flex-col items-center justify-center py-24 text-slate-500">
-            <Loader2 className="h-9 w-9 animate-spin text-sky-600" />
+          <div className="flex flex-col items-center justify-center py-24 text-slate-500 dark:text-slate-400">
+            <Loader2 className="h-9 w-9 animate-spin text-sky-500" />
             <p className="mt-3 text-sm font-medium">正在从 SCTranslationData-zh 热加载全量剧情索引...</p>
           </div>
         )}
 
         {catalog && (
           <>
-            {/* Management Status Filter & KPI Bar */}
+            {/* Management Status Filter & KPI Glass Tiles */}
             <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
-                className={`rounded-2xl border p-3.5 text-left transition ${
-                  statusFilter === 'all'
-                    ? 'border-sky-400 bg-sky-50/50 ring-2 ring-sky-400/20'
-                    : 'border-slate-200/80 bg-white hover:border-slate-300'
+                className={`ag-glass-card rounded-2xl p-4 text-left ${
+                  statusFilter === 'all' ? 'ring-2 ring-sky-500/50' : ''
                 }`}
               >
-                <div className="text-[11px] font-medium text-slate-500">全库剧情总计</div>
-                <div className="mt-1 text-xl font-bold text-slate-900">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">全库剧情总计</div>
+                <div className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                   {catalog.stats.totalStories.toLocaleString()}
                 </div>
                 <div className="mt-0.5 text-[11px] text-slate-400">
@@ -510,36 +560,38 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setStatusFilter(statusFilter === 'ai_only' ? 'all' : 'ai_only')}
-                className={`rounded-2xl border p-3.5 text-left transition ${
+                className={`ag-glass-card rounded-2xl p-4 text-left ${
                   statusFilter === 'ai_only'
-                    ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-500/25'
-                    : 'border-violet-200/80 bg-violet-50/30 hover:border-violet-300'
+                    ? 'border-violet-500/60 bg-violet-500/15 ring-2 ring-violet-500/40'
+                    : 'border-violet-500/20'
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] font-semibold text-violet-700">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-violet-700 dark:text-violet-300">
                   <span>纯 AI 待人工补翻</span>
                   <Bot className="h-4 w-4" />
                 </div>
-                <div className="mt-1 text-xl font-bold text-violet-900">
+                <div className="mt-1 text-2xl font-bold tracking-tight text-violet-900 dark:text-violet-200">
                   {catalog.stats.aiOnly.toLocaleString()}
                 </div>
-                <div className="mt-0.5 text-[11px] text-violet-600">点击一键筛出待补翻</div>
+                <div className="mt-0.5 text-[11px] text-violet-600/80 dark:text-violet-300/75">
+                  一键筛出待补翻
+                </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setStatusFilter(statusFilter === 'need_work' ? 'all' : 'need_work')}
-                className={`rounded-2xl border p-3.5 text-left transition ${
+                className={`ag-glass-card rounded-2xl p-4 text-left ${
                   statusFilter === 'need_work'
-                    ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-500/25'
-                    : 'border-slate-200/80 bg-white hover:border-amber-300'
+                    ? 'border-amber-500/60 bg-amber-500/15 ring-2 ring-amber-500/40'
+                    : ''
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] font-medium text-amber-700">
+                <div className="flex items-center justify-between text-[11px] font-medium text-amber-700 dark:text-amber-300">
                   <span>部分漏译 / 未翻译</span>
                   <Clock className="h-4 w-4" />
                 </div>
-                <div className="mt-1 text-xl font-bold text-amber-900">
+                <div className="mt-1 text-2xl font-bold tracking-tight text-amber-900 dark:text-amber-200">
                   {(catalog.stats.humanPartial + catalog.stats.untranslated).toLocaleString()}
                 </div>
                 <div className="mt-0.5 text-[11px] text-slate-400">
@@ -550,20 +602,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setStatusFilter(statusFilter === 'human_full' ? 'all' : 'human_full')}
-                className={`rounded-2xl border p-3.5 text-left transition ${
+                className={`ag-glass-card rounded-2xl p-4 text-left ${
                   statusFilter === 'human_full'
-                    ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/25'
-                    : 'border-slate-200/80 bg-white hover:border-emerald-300'
+                    ? 'border-emerald-500/60 bg-emerald-500/15 ring-2 ring-emerald-500/40'
+                    : ''
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] font-medium text-emerald-700">
+                <div className="flex items-center justify-between text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                   <span>已人工全译</span>
                   <CheckCircle2 className="h-4 w-4" />
                 </div>
-                <div className="mt-1 text-xl font-bold text-emerald-900">
+                <div className="mt-1 text-2xl font-bold tracking-tight text-emerald-900 dark:text-emerald-200">
                   {catalog.stats.humanFull.toLocaleString()}
                 </div>
-                <div className="mt-0.5 text-[11px] text-emerald-600">
+                <div className="mt-0.5 text-[11px] text-emerald-600 dark:text-emerald-400">
                   占比 {Math.round((catalog.stats.humanFull / Math.max(1, catalog.stats.totalStories)) * 100)}%
                 </div>
               </button>
@@ -577,44 +629,32 @@ export default function App() {
                   }
                   setStatusFilter(statusFilter === 'mine' ? 'all' : 'mine');
                 }}
-                className={`col-span-2 rounded-2xl border p-3.5 text-left transition sm:col-span-1 ${
-                  statusFilter === 'mine'
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200/80 bg-white hover:border-slate-300'
+                className={`ag-glass-card col-span-2 rounded-2xl p-4 text-left sm:col-span-1 ${
+                  statusFilter === 'mine' ? 'ring-2 ring-sky-500/50' : ''
                 }`}
               >
-                <div
-                  className={`flex items-center justify-between text-[11px] font-medium ${
-                    statusFilter === 'mine' ? 'text-slate-300' : 'text-slate-500'
-                  }`}
-                >
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   <span>我上传的译文</span>
-                  <UserCheck className="h-4 w-4" />
+                  <UserCheck className="h-4 w-4 text-sky-500" />
                 </div>
-                <div className="mt-1 text-sm font-bold">
+                <div className="mt-1.5 truncate text-sm font-bold text-slate-900 dark:text-white">
                   {session ? `@${session.user.login}` : '登录后查看'}
                 </div>
-                <div
-                  className={`mt-0.5 text-[11px] ${
-                    statusFilter === 'mine' ? 'text-slate-300' : 'text-slate-400'
-                  }`}
-                >
-                  支持本人随时修订更新
-                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">支持本人随时修订</div>
               </button>
             </section>
 
-            {/* LEVEL 1: Official Unit Selector Grid (imas-story style) */}
+            {/* LEVEL 1: Official Unit Selector Grid (Original Official Names) */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  一级分类 · 选择组合（官网公式徽章）
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  UNIT · 组合筛选（公式ロゴ）
                 </h2>
                 {selectedUnitId !== 'all' && (
                   <button
                     type="button"
                     onClick={() => handleSelectUnit('all')}
-                    className="text-xs font-medium text-sky-600 hover:text-sky-700"
+                    className="text-xs font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400"
                   >
                     返回全游戏时序
                   </button>
@@ -622,20 +662,17 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10">
-                {/* All Units card */}
                 <button
                   type="button"
                   onClick={() => handleSelectUnit('all')}
-                  className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center transition ${
-                    selectedUnitId === 'all'
-                      ? 'border-sky-500 bg-sky-50/70 shadow-sm ring-2 ring-sky-500/20'
-                      : 'border-slate-200/80 bg-white hover:border-slate-300 hover:shadow-xs'
+                  className={`ag-glass-card flex flex-col items-center justify-between rounded-2xl p-3 text-center ${
+                    selectedUnitId === 'all' ? 'ring-2 ring-sky-500/55' : ''
                   }`}
                 >
                   <div className="flex h-10 items-center justify-center">
-                    <Sparkles className="h-6 w-6 text-sky-600" />
+                    <Sparkles className="h-6 w-6 text-sky-500" />
                   </div>
-                  <div className="mt-1.5 text-xs font-bold text-slate-800">全游戏时序</div>
+                  <div className="mt-1.5 text-xs font-bold text-slate-800 dark:text-white">ALL</div>
                   <div className="mt-0.5 text-[10px] text-slate-400">
                     {catalog.stats.totalStories} 段
                   </div>
@@ -645,6 +682,8 @@ export default function App() {
                   const st = unitStats.get(unit.id) ?? { total: 0, human: 0, ai: 0 };
                   const pct = st.total > 0 ? Math.round((st.human / st.total) * 100) : 0;
                   const isSelected = selectedUnitId === unit.id;
+                  const displayUnitName =
+                    unit.id === 'other' ? '283 Production' : unit.name;
 
                   return (
                     <button
@@ -653,20 +692,20 @@ export default function App() {
                       onClick={() => handleSelectUnit(unit.id)}
                       style={
                         isSelected
-                          ? { borderColor: unit.color, backgroundColor: `${unit.accentColor}66` }
+                          ? {
+                              borderColor: unit.color,
+                              boxShadow: `0 0 0 2px ${unit.color}55, 0 12px 30px -10px ${unit.color}55`,
+                            }
                           : undefined
                       }
-                      className={`group flex flex-col items-center justify-between rounded-2xl border p-2.5 text-center transition ${
-                        isSelected
-                          ? 'shadow-sm ring-2 ring-black/5'
-                          : 'border-slate-200/80 bg-white hover:border-slate-300 hover:shadow-xs'
-                      }`}
+                      className="ag-glass-card group flex flex-col items-center justify-between rounded-2xl p-2.5 text-center"
+                      title={displayUnitName}
                     >
                       <div className="flex h-10 w-full items-center justify-center px-1">
                         <img
                           src={getPortraitUrl(unit.logoFile, settings)}
-                          alt={unit.name}
-                          className="max-h-9 max-w-full object-contain transition group-hover:scale-105"
+                          alt={displayUnitName}
+                          className="max-h-9 max-w-full object-contain transition group-hover:scale-105 dark:drop-shadow-[0_1px_6px_rgba(255,255,255,0.22)]"
                           onError={(e) => {
                             const img = e.currentTarget as HTMLImageElement;
                             if (!img.dataset.fallback) {
@@ -676,19 +715,23 @@ export default function App() {
                           }}
                         />
                       </div>
-                      <div className="mt-1 w-full">
-                        <div className="truncate text-[11px] font-bold text-slate-800">
-                          {unit.shortName}
+                      <div className="mt-1.5 w-full">
+                        <div className="truncate text-[10px] font-bold text-slate-800 dark:text-slate-100">
+                          {displayUnitName}
                         </div>
-                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
                           <div
-                            className="h-full rounded-full"
+                            className="h-full rounded-full transition-all"
                             style={{ width: `${pct}%`, backgroundColor: unit.color }}
                           />
                         </div>
                         <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                          <span>人工 {pct}%</span>
-                          {st.ai > 0 && <span className="font-semibold text-violet-600">AI {st.ai}</span>}
+                          <span>{pct}%</span>
+                          {st.ai > 0 && (
+                            <span className="font-semibold text-violet-600 dark:text-violet-300">
+                              AI {st.ai}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -697,11 +740,11 @@ export default function App() {
               </div>
             </section>
 
-            {/* LEVEL 2: Official Character Portraits Ribbon (when a unit is chosen) */}
+            {/* LEVEL 2: Official Idol Portraits Ribbon (Original JP Names) */}
             {selectedUnitId !== 'all' && visibleCharacters.length > 0 && (
               <section className="space-y-2.5">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  二级分类 · {activeUnit?.nameZh} 成员（官网公式立绘）
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  IDOL · {activeUnit?.id === 'other' ? '283 Production' : activeUnit?.name}
                 </h2>
                 <div className="flex flex-wrap gap-3">
                   <button
@@ -710,21 +753,13 @@ export default function App() {
                       setSelectedCharId('all');
                       setVisibleLimit(60);
                     }}
-                    className={`flex items-center gap-2.5 rounded-2xl border px-4 py-2.5 text-left transition ${
-                      selectedCharId === 'all'
-                        ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    className={`ag-glass-card flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-left ${
+                      selectedCharId === 'all' ? 'ring-2 ring-sky-500/55' : ''
                     }`}
                   >
                     <div>
-                      <div className="text-xs font-bold">全组成员</div>
-                      <div
-                        className={`text-[10px] ${
-                          selectedCharId === 'all' ? 'text-slate-300' : 'text-slate-400'
-                        }`}
-                      >
-                        含个人卡与组合活动
-                      </div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">全员</div>
+                      <div className="text-[10px] text-slate-400">个人卡 + 组合活动</div>
                     </div>
                   </button>
 
@@ -741,20 +776,21 @@ export default function App() {
                         }}
                         style={
                           isSelected
-                            ? { borderColor: ch.color, boxShadow: `0 0 0 2px ${ch.color}40` }
+                            ? {
+                                borderColor: ch.color,
+                                boxShadow: `0 0 0 2px ${ch.color}66`,
+                              }
                             : undefined
                         }
-                        className={`group flex items-center gap-3 rounded-2xl border bg-white p-2 pr-4 text-left transition ${
-                          isSelected ? 'shadow-sm' : 'border-slate-200/90 hover:border-slate-300'
-                        }`}
+                        className="ag-glass-card group flex items-center gap-3 rounded-2xl p-2 pr-4 text-left"
                       >
                         <div
-                          className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 bg-slate-100"
+                          className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 bg-slate-100 dark:bg-slate-800"
                           style={{ borderColor: ch.color }}
                         >
                           <img
                             src={getPortraitUrl(ch.portraitFile, settings)}
-                            alt={ch.nameZh}
+                            alt={ch.nameJp}
                             className="h-full w-full object-cover object-top transition group-hover:scale-105"
                             onError={(e) => {
                               const img = e.currentTarget as HTMLImageElement;
@@ -768,12 +804,15 @@ export default function App() {
                           />
                         </div>
                         <div>
-                          <div className="text-sm font-bold text-slate-900">{ch.nameZh}</div>
-                          <div className="text-[11px] text-slate-400">{ch.nameJp}</div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-white">
+                            {ch.nameJp}
+                          </div>
                           <div className="mt-0.5 flex items-center gap-2 text-[10px]">
-                            <span className="text-emerald-700">人工 {st.human}</span>
+                            <span className="text-emerald-700 dark:text-emerald-400">人工 {st.human}</span>
                             {st.ai > 0 && (
-                              <span className="font-semibold text-violet-600">AI待翻 {st.ai}</span>
+                              <span className="font-semibold text-violet-600 dark:text-violet-300">
+                                AI {st.ai}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -788,27 +827,25 @@ export default function App() {
                       setSubCategory('all');
                       setVisibleLimit(60);
                     }}
-                    className={`flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-left transition ${
-                      selectedCharId === '__unit_events__'
-                        ? 'border-sky-600 bg-sky-50 text-sky-900'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    className={`ag-glass-card flex items-center gap-2 rounded-2xl px-4 py-2.5 text-left ${
+                      selectedCharId === '__unit_events__' ? 'ring-2 ring-sky-500/55' : ''
                     }`}
                   >
                     <div>
-                      <div className="text-xs font-bold">本组合活动剧情</div>
-                      <div className="text-[10px] text-slate-400">按活动实装时序浏览</div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        シナリオイベント
+                      </div>
+                      <div className="text-[10px] text-slate-400">本组合活动剧情</div>
                     </div>
                   </button>
                 </div>
               </section>
             )}
 
-            {/* LEVEL 3: Category Tabs + Chronological Year Timeline + Card/Event List */}
-            <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-              {/* Toolbar */}
-              <div className="space-y-3 border-b border-slate-100 px-5 py-4">
+            {/* LEVEL 3: Category Tabs + Chronological Timeline + HD Card Art List */}
+            <section className="ag-glass overflow-hidden rounded-3xl">
+              <div className="space-y-3 border-b border-slate-200/60 px-5 py-4 dark:border-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {/* SubCategory Tabs */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {SUB_CATEGORY_TABS.map((t) => (
                       <button
@@ -820,8 +857,8 @@ export default function App() {
                         }}
                         className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                           subCategory === t.key
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                            ? 'ag-accent-btn text-white'
+                            : 'ag-glass-pill text-slate-600 hover:bg-white/75 dark:text-slate-300 dark:hover:bg-white/15'
                         }`}
                       >
                         {t.label}
@@ -829,39 +866,37 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Sort Order Toggle */}
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
                       共 {filteredChapters.length} 组结果
                     </span>
                     <button
                       type="button"
                       onClick={() => setSortOrder((s) => (s === 'desc' ? 'asc' : 'desc'))}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-white/75 dark:text-slate-200 dark:hover:bg-white/15"
                     >
-                      <ArrowDownUp className="h-3.5 w-3.5 text-sky-600" />
+                      <ArrowDownUp className="h-3.5 w-3.5 text-sky-500" />
                       {sortOrder === 'desc' ? '最新时间倒序' : '实装时序正序'}
                     </button>
                   </div>
                 </div>
 
-                {/* Year Timeline Strip */}
                 {availableYears.length > 1 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
                       <Calendar className="h-3.5 w-3.5" />
-                      年份时序：
+                      年份：
                     </span>
                     <button
                       type="button"
                       onClick={() => setSelectedYear('all')}
                       className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                         selectedYear === 'all'
-                          ? 'bg-sky-600 text-white'
-                          : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                          ? 'ag-accent-btn text-white'
+                          : 'ag-glass-pill text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      全部年份
+                      全部
                     </button>
                     {availableYears.map((yr) => (
                       <button
@@ -870,8 +905,8 @@ export default function App() {
                         onClick={() => setSelectedYear(yr)}
                         className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-medium transition ${
                           selectedYear === yr
-                            ? 'bg-sky-600 text-white'
-                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                            ? 'ag-accent-btn text-white'
+                            : 'ag-glass-pill text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         {yr}
@@ -881,13 +916,12 @@ export default function App() {
                 )}
               </div>
 
-              {/* Card / Event Rows */}
               {filteredChapters.length === 0 ? (
                 <div className="py-16 text-center text-sm text-slate-400">
                   当前筛选条件下暂无匹配的卡片或剧情，试试切换筛选器或清空搜索词。
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-200/50 dark:divide-white/8">
                   {filteredChapters.slice(0, visibleLimit).map((ch) => {
                     const humanPct = Math.round(
                       ((ch.humanFullCount + ch.humanPartialCount * 0.5) / Math.max(1, ch.totalStories)) * 100,
@@ -895,68 +929,101 @@ export default function App() {
                     const chObj = ch.charId
                       ? catalog.characters.find((c) => c.id === ch.charId)
                       : null;
+                    const cardThumbUrl = getCardAssetUrl(ch.thumbPath, settings);
+                    const isEventBanner = ch.subCategory === 'event' && Boolean(cardThumbUrl);
 
                     return (
                       <div
                         key={ch.chapterKey}
-                        className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition hover:bg-slate-50/80"
+                        className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition hover:bg-white/45 dark:hover:bg-white/[0.04]"
                       >
                         <div
                           onClick={() => setActiveChapterKey(ch.chapterKey)}
                           className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5"
                         >
-                          {/* Mini character avatar or type pill */}
-                          {chObj ? (
+                          {/* HD Card Thumbnail / Event Banner (fallback to official idol portrait) */}
+                          {cardThumbUrl ? (
+                            <img
+                              src={cardThumbUrl}
+                              alt={ch.title}
+                              loading="lazy"
+                              className={
+                                isEventBanner
+                                  ? 'h-12 w-24 shrink-0 rounded-xl border border-white/40 object-cover shadow-xs dark:border-white/15'
+                                  : 'h-12 w-12 shrink-0 rounded-xl border border-white/40 object-cover shadow-xs dark:border-white/15'
+                              }
+                              onError={(e) => {
+                                const img = e.currentTarget as HTMLImageElement;
+                                if (chObj && !img.dataset.fallback) {
+                                  img.dataset.fallback = '1';
+                                  img.src = getPortraitUrl(chObj.portraitFile, settings);
+                                } else {
+                                  img.style.display = 'none';
+                                }
+                              }}
+                            />
+                          ) : chObj ? (
                             <img
                               src={getPortraitUrl(chObj.portraitFile, settings)}
-                              alt={chObj.nameZh}
-                              className="h-11 w-11 shrink-0 rounded-xl border object-cover object-top"
+                              alt={chObj.nameJp}
+                              className="h-12 w-12 shrink-0 rounded-xl border-2 object-cover object-top"
                               style={{ borderColor: chObj.color }}
                               onError={(e) => {
                                 (e.currentTarget as HTMLImageElement).style.display = 'none';
                               }}
                             />
                           ) : (
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-xs font-bold text-sky-700">
+                            <div className="ag-glass-pill flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-sky-600 dark:text-sky-300">
                               283
                             </div>
                           )}
 
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="ag-glass-pill rounded-md px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:text-slate-300">
                                 {ch.releaseDate ?? '无日期'}
                               </span>
-                              <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                              <span className="rounded-md bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
                                 {ch.typeLabel}
                               </span>
-                              {ch.charNameZh && (
-                                <span className="text-xs font-semibold text-slate-700">
-                                  {ch.charNameZh}
+                              {ch.cardCode && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                  <Hash className="h-2.5 w-2.5" />
+                                  {ch.cardCode}
+                                </span>
+                              )}
+                              {ch.charNameJp && (
+                                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                  {ch.charNameJp}
                                 </span>
                               )}
                             </div>
 
-                            <div className="mt-1 truncate text-sm font-bold text-slate-900">
+                            <div className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">
                               {ch.title}
                             </div>
 
-                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                               <span>共 {ch.totalStories} 话</span>
                               {ch.humanFullCount > 0 && (
-                                <span className="font-medium text-emerald-700">
+                                <span className="font-medium text-emerald-700 dark:text-emerald-400">
                                   人工全译 {ch.humanFullCount}
                                 </span>
                               )}
                               {ch.humanPartialCount > 0 && (
-                                <span className="font-medium text-amber-700">
+                                <span className="font-medium text-amber-700 dark:text-amber-400">
                                   部分漏译 {ch.humanPartialCount}
                                 </span>
                               )}
                               {ch.aiOnlyCount > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 py-0.5 font-semibold text-violet-700">
+                                <span className="inline-flex items-center gap-1 rounded bg-violet-500/12 px-1.5 py-0.5 font-semibold text-violet-700 dark:text-violet-300">
                                   <Bot className="h-3 w-3" />
                                   纯AI待补翻 {ch.aiOnlyCount}
+                                </span>
+                              )}
+                              {ch.untranslatedCount > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 font-semibold text-rose-700 dark:text-rose-300">
+                                  新卡未译 {ch.untranslatedCount}
                                 </span>
                               )}
                               {ch.translators.length > 0 && (
@@ -969,14 +1036,13 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Progress + Quick Actions */}
                         <div className="flex shrink-0 items-center gap-2">
                           <div className="hidden w-24 sm:block">
                             <div className="mb-1 flex justify-between text-[10px] text-slate-400">
                               <span>人工度</span>
                               <span>{humanPct}%</span>
                             </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
                               <div
                                 className="h-full rounded-full bg-emerald-500"
                                 style={{ width: `${humanPct}%` }}
@@ -988,13 +1054,13 @@ export default function App() {
                             type="button"
                             disabled={quickZipKey === ch.chapterKey}
                             onClick={() => void handleQuickExportZip(ch)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                            className="ag-glass-pill inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-white/75 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-white/15"
                             title="一键导出整卡标准未译原文压缩包 (.zip)"
                           >
                             {quickZipKey === ch.chapterKey ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <FileArchive className="h-3.5 w-3.5 text-sky-600" />
+                              <FileArchive className="h-3.5 w-3.5 text-sky-500" />
                             )}
                             <span className="hidden md:inline">原文包</span>
                           </button>
@@ -1006,11 +1072,11 @@ export default function App() {
                                 open: true,
                                 stories: storiesByChapter.get(ch.chapterKey) ?? [],
                                 title: ch.title,
+                                preloadedFile: null,
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                            className="ag-accent-btn inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white"
                           >
-                            <Download className="hidden" />
                             <Upload className="h-3.5 w-3.5" />
                             <span className="hidden md:inline">提交</span>
                           </button>
@@ -1018,8 +1084,8 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setActiveChapterKey(ch.chapterKey)}
-                            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                            title="展开各话详情"
+                            className="rounded-xl p-1.5 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                            title="展开卡面立绘与各话详情"
                           >
                             <ChevronRight className="h-4 w-4" />
                           </button>
@@ -1033,7 +1099,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setVisibleLimit((n) => n + 80)}
-                        className="rounded-xl border border-slate-200 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="ag-glass-pill rounded-xl px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-white/75 dark:text-slate-200 dark:hover:bg-white/15"
                       >
                         加载更多（剩余 {filteredChapters.length - visibleLimit} 组）
                       </button>
@@ -1046,7 +1112,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Modals & Drawers */}
+      {/* Drawers & Modals */}
       <ChapterDrawer
         chapter={activeChapter}
         stories={activeChapter ? (storiesByChapter.get(activeChapter.chapterKey) ?? []) : []}
@@ -1054,16 +1120,40 @@ export default function App() {
         session={session}
         onClose={() => setActiveChapterKey(null)}
         onOpenUpload={(stories, title) => {
-          setUploadState({ open: true, stories, title });
+          setUploadState({ open: true, stories, title, preloadedFile: null });
+        }}
+        onOpenTxtImport={(story) => {
+          setTxtModalState({ open: true, story });
+        }}
+        onToast={showToast}
+      />
+
+      <TxtToCsvModal
+        open={txtModalState.open}
+        onClose={() => setTxtModalState({ open: false, story: null })}
+        initialStory={txtModalState.story}
+        allStories={catalog?.stories ?? []}
+        settings={settings}
+        session={session}
+        onSendToUploader={(filename, csvContent, story) => {
+          setUploadState({
+            open: true,
+            stories: story ? [story] : [],
+            title: story ? `${story.cardOrEventName} #${story.part}` : filename,
+            preloadedFile: { name: filename, content: csvContent },
+          });
         }}
         onToast={showToast}
       />
 
       <UploadModal
         open={uploadState.open}
-        onClose={() => setUploadState({ open: false, stories: [], title: '' })}
+        onClose={() =>
+          setUploadState({ open: false, stories: [], title: '', preloadedFile: null })
+        }
         contextTitle={uploadState.title}
         targetStories={uploadState.stories}
+        preloadedFile={uploadState.preloadedFile}
         catalogByInfo={catalogByInfo}
         catalogByStoryId={catalogByStoryId}
         session={session}
@@ -1089,15 +1179,15 @@ export default function App() {
         onSave={(next) => {
           saveSettings(next);
           setSettings(next);
-          showToast('设置已保存');
+          showToast('设置已保存并生效');
         }}
         onForceHotUpdate={() => runHotUpdate(settings, true)}
         onCheckAppUpdate={checkAppBinaryUpdate}
       />
 
-      {/* Toast Notification */}
+      {/* Glass Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl">
+        <div className="ag-glass-strong fixed bottom-5 right-5 z-50 rounded-2xl px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-2xl dark:text-white">
           {toast}
         </div>
       )}
