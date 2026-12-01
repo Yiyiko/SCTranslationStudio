@@ -1,0 +1,276 @@
+import JSZip from 'jszip';
+import type {
+  AppSettings,
+  CatalogChapterGroup,
+  CatalogStatusIndex,
+  CatalogStoryEntry,
+  RepoManifest,
+} from '../types/catalog';
+import { normalizeStoryCsv } from './lint-core';
+
+const DB_NAME = 'sc-translation-studio-db';
+const STORE_NAME = 'kv';
+const CACHE_MANIFEST_KEY = 'manifest';
+const CACHE_CATALOG_KEY = 'catalog-status';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  dataRepoOwner: 'Yiyiko',
+  dataRepoName: 'SCTranslationData-zh',
+  mirrorBaseUrls: [
+    'https://yiyiko.github.io/SCTranslationData-zh',
+    'https://cdn.jsdelivr.net/gh/Yiyiko/SCTranslationData-zh@gh-pages',
+    'https://raw.githubusercontent.com/Yiyiko/SCTranslationData-zh/gh-pages',
+  ],
+  customMirrorUrl: '',
+  githubOAuthClientId: '',
+  autoCheckUpdatesOnStart: true,
+};
+
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem('sczh-studio-settings');
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppSettings>) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  localStorage.setItem('sczh-studio-settings', JSON.stringify(settings));
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE_NAME)) {
+        req.result.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet<T>(key: string): Promise<T | null> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbSet<T>(key: string, value: T): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getActiveMirrors(settings: AppSettings): string[] {
+  const list: string[] = [];
+  if (settings.customMirrorUrl.trim()) {
+    list.push(settings.customMirrorUrl.trim().replace(/\/+$/, ''));
+  }
+  for (const m of settings.mirrorBaseUrls) {
+    const clean = m.trim().replace(/\/+$/, '');
+    if (clean && !list.includes(clean)) list.push(clean);
+  }
+  return list;
+}
+
+export async function fetchWithMirrorFallback(
+  relPath: string,
+  settings: AppSettings,
+  bustCache = false,
+): Promise<{ text: string; mirror: string }> {
+  const mirrors = getActiveMirrors(settings);
+  const cleanRel = relPath.replace(/^\/+/, '');
+  const qs = bustCache ? `?t=${Date.now()}` : '';
+  let lastError: Error | null = null;
+
+  for (const base of mirrors) {
+    const url = `${base}/${cleanRel}${qs}`;
+    try {
+      const resp = await fetch(url, { cache: bustCache ? 'no-store' : 'default' });
+      if (!resp.ok) {
+        lastError = new Error(`HTTP ${resp.status} (${url})`);
+        continue;
+      }
+      const text = await resp.text();
+      return { text, mirror: base };
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+    }
+  }
+
+  throw lastError ?? new Error(`所有镜像源均无法拉取 ${cleanRel}`);
+}
+
+export interface HotUpdateResult {
+  catalog: CatalogStatusIndex;
+  manifest: RepoManifest | null;
+  updatedFromRemote: boolean;
+  previousStoryCount: number | null;
+  mirrorUsed: string;
+}
+
+/**
+ * Startup hot-update engine:
+ * 1. Returns cached catalog instantaneously if available (caller can render right away).
+ * 2. Checks lightweight remote `meta/manifest.json` (~1KB); if SHA256 changed, fetches fresh `catalog-status.json`.
+ */
+export async function loadCachedCatalog(): Promise<{
+  catalog: CatalogStatusIndex | null;
+  manifest: RepoManifest | null;
+}> {
+  const [catalog, manifest] = await Promise.all([
+    idbGet<CatalogStatusIndex>(CACHE_CATALOG_KEY),
+    idbGet<RepoManifest>(CACHE_MANIFEST_KEY),
+  ]);
+  return { catalog, manifest };
+}
+
+export async function checkAndSyncHotUpdate(
+  settings: AppSettings,
+  forceRefresh = false,
+): Promise<HotUpdateResult> {
+  const cached = await loadCachedCatalog();
+  const { text: manifestText, mirror } = await fetchWithMirrorFallback(
+    'meta/manifest.json',
+    settings,
+    true,
+  );
+  const remoteManifest = JSON.parse(manifestText) as RepoManifest;
+
+  const sameHash =
+    !forceRefresh &&
+    cached.catalog &&
+    cached.manifest &&
+    cached.manifest.files.catalogStatus.sha256 === remoteManifest.files.catalogStatus.sha256;
+
+  if (sameHash && cached.catalog) {
+    return {
+      catalog: cached.catalog,
+      manifest: remoteManifest,
+      updatedFromRemote: false,
+      previousStoryCount: cached.catalog.stats.humanFull,
+      mirrorUsed: mirror,
+    };
+  }
+
+  const { text: catalogText } = await fetchWithMirrorFallback(
+    remoteManifest.files.catalogStatus.path,
+    settings,
+    true,
+  );
+  const catalog = JSON.parse(catalogText) as CatalogStatusIndex;
+  await Promise.all([
+    idbSet(CACHE_MANIFEST_KEY, remoteManifest),
+    idbSet(CACHE_CATALOG_KEY, catalog),
+  ]);
+
+  return {
+    catalog,
+    manifest: remoteManifest,
+    updatedFromRemote: true,
+    previousStoryCount: cached.catalog?.stats.humanFull ?? null,
+    mirrorUsed: mirror,
+  };
+}
+
+export function getPortraitUrl(filename: string, settings: AppSettings): string {
+  // Bundled local official portrait loads instantaneously offline; remote mirror is fallback via onError
+  return `./portraits/${filename}`;
+}
+
+export function getRemotePortraitUrl(filename: string, settings: AppSettings): string {
+  const base = getActiveMirrors(settings)[0];
+  return `${base}/assets/portraits/${filename}`;
+}
+
+export async function fetchRawTemplateCsv(
+  story: CatalogStoryEntry,
+  settings: AppSettings,
+  options: { translatorName?: string; includeAiDraft?: boolean } = {},
+): Promise<{ filename: string; content: string }> {
+  const relPath =
+    options.includeAiDraft && story.aiRelPath
+      ? story.aiRelPath
+      : `templates/story/${story.cat}/${story.storyId}.csv`;
+
+  const { text } = await fetchWithMirrorFallback(relPath, settings, false);
+  const normalized = normalizeStoryCsv(text, {
+    infoPath: story.infoPath,
+    translator: options.translatorName ?? '',
+  });
+  const baseFilename = story.suggestedPath.split('/').pop() ?? `${story.storyId}.csv`;
+  return { filename: baseFilename, content: normalized };
+}
+
+export function triggerFileDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * One-click export of an entire Card or Event as a canonically named `.zip` archive
+ * ready for translators to translate and drag straight back into the Uploader!
+ */
+export async function exportChapterTemplatesZip(
+  chapter: CatalogChapterGroup,
+  stories: CatalogStoryEntry[],
+  settings: AppSettings,
+  options: { translatorName?: string; includeAiDraft?: boolean; onProgress?: (done: number, total: number) => void } = {},
+): Promise<{ zipName: string; exportedCount: number }> {
+  const zip = new JSZip();
+  const folderName = chapter.title.replace(/[\\/:*?"<>|]/g, '_').trim() || chapter.chapterKey;
+  const folder = zip.folder(folderName)!;
+
+  let done = 0;
+  for (const story of stories) {
+    try {
+      const { filename, content } = await fetchRawTemplateCsv(story, settings, options);
+      folder.file(filename, content);
+      done += 1;
+      options.onProgress?.(done, stories.length);
+    } catch {
+      // Skip stories lacking raw template
+    }
+  }
+
+  folder.file(
+    'README_翻译说明.txt',
+    [
+      `卡片/活动：${chapter.title}`,
+      `共导出 ${done} 话标准原文模板（UTF-8 无 BOM + LF）。`,
+      `翻译完成后，请保持每份 CSV 末尾的 info 行不变，填入 trans 列译文与 译者 行署名，`,
+      `直接将整个文件夹重新打包为 .zip 或多选 .csv 拖入 SC Translation Studio 即可一键校验、自动重命名并留名提交！`,
+    ].join('\n'),
+  );
+
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  const zipName = `${folderName}.zip`;
+  triggerFileDownload(blob, zipName);
+  return { zipName, exportedCount: done };
+}

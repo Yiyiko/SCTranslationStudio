@@ -1,0 +1,139 @@
+export interface UnitDef {
+  id: string;
+  name: string;
+  nameZh: string;
+  shortName: string;
+  color: string;
+  accentColor: string;
+  order: number;
+  logoFile: string;
+}
+
+export interface CharacterDef {
+  id: string;
+  gameCode: string;
+  unitId: string;
+  nameJp: string;
+  nameZh: string;
+  aliases: readonly string[];
+  color: string;
+  order: number;
+  portraitFile: string;
+}
+
+export type StoryTranslationStatus = 'human_full' | 'human_partial' | 'ai_only' | 'untranslated';
+
+export type StorySubCategory =
+  | 'p_card'
+  | 's_card'
+  | 'produce_arc'
+  | 'event'
+  | 'special'
+  | 'daily_misc';
+
+export interface CatalogStoryEntry {
+  infoPath: string;
+  storyId: string;
+  cat: string;
+  unitId: string;
+  charId: string | null;
+  charNameJp: string | null;
+  charNameZh: string | null;
+  subCategory: StorySubCategory;
+  typeLabel: string;
+  chapterKey: string;
+  cardOrEventName: string;
+  title: string;
+  titleZh: string;
+  part: string;
+  releaseDate: string | null;
+  timelineOrder: number;
+  totalLines: number;
+  suggestedPath: string;
+  status: StoryTranslationStatus;
+  coveragePct: number;
+  translatedLines: number;
+  translator: string;
+  ownerGithubId: number | null;
+  ownerGithubLogin: string | null;
+  ownershipSource: 'legacy' | 'human' | 'ai' | 'none';
+  dataRelPath: string | null;
+  aiRelPath: string | null;
+  hasTemplate: boolean;
+}
+
+export interface CatalogChapterGroup {
+  chapterKey: string;
+  unitId: string;
+  charId: string | null;
+  charNameJp: string | null;
+  charNameZh: string | null;
+  subCategory: StorySubCategory;
+  typeLabel: string;
+  title: string;
+  releaseDate: string | null;
+  year: string;
+  timelineOrder: number;
+  storyIds: string[];
+  totalStories: number;
+  humanFullCount: number;
+  humanPartialCount: number;
+  aiOnlyCount: number;
+  untranslatedCount: number;
+  translators: string[];
+}
+
+export interface CatalogStatusIndex {
+  version: string;
+  generatedAt: string;
+  stats: {
+    totalStories: number;
+    humanFull: number;
+    humanPartial: number;
+    aiOnly: number;
+    untranslated: number;
+    withTemplate: number;
+    totalChapters: number;
+  };
+  units: UnitDef[];
+  characters: CharacterDef[];
+  chapters: CatalogChapterGroup[];
+  stories: CatalogStoryEntry[];
+}
+
+export interface RepoManifest {
+  repo: string;
+  version: string;
+  generatedAt: string;
+  commit: string;
+  stats: CatalogStatusIndex['stats'];
+  files: {
+    catalogStatus: { path: string; sha256: string; bytes: number };
+    ownership: { path: string; sha256: string; bytes: number };
+    assetsManifest?: { path: string; sha256: string; bytes: number };
+  };
+}
+
+export interface GitHubUser {
+  id: number;
+  login: string;
+  name: string | null;
+  avatar_url: string;
+  html_url: string;
+}
+
+export interface AuthSession {
+  token: string;
+  user: GitHubUser;
+  translatorDisplayName: string;
+  authMode: 'device_oauth' | 'pat';
+}
+
+export interface AppSettings {
+  dataRepoOwner: string;
+  dataRepoName: string;
+  mirrorBaseUrls: string[];
+  customMirrorUrl: string;
+  githubOAuthClientId: string;
+  autoCheckUpdatesOnStart: boolean;
+}
