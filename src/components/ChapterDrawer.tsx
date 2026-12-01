@@ -249,6 +249,16 @@ export function ChapterDrawer({
 
         {/* Episode List */}
         <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+          {sortedStories.length === 0 && (
+            <div className="ag-glass rounded-2xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                该卡片目前为占位记录（sc-viewer 暂未收录剧情脚本或游戏内无卡面剧情）
+              </p>
+              <p className="mt-1.5 leading-relaxed">
+                每日北京时间 11:30 系统会自动复查同步；若你已在游戏内通过 ShinyColors-zh 脚本导出了该卡剧情 CSV，也可直接点击上方「提交本卡译文」上传。
+              </p>
+            </div>
+          )}
           {sortedStories.map((story) => (
             <div
               key={story.infoPath}

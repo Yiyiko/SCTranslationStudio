@@ -82,6 +82,7 @@ export interface CatalogChapterGroup {
   thumbPath?: string | null;
   cardArtPath?: string | null;
   fesArtPath?: string | null;
+  isPlaceholder?: boolean;
   storyIds: string[];
   totalStories: number;
   humanFullCount: number;

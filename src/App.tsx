@@ -272,8 +272,17 @@ export default function App() {
       if (selectedYear !== 'all' && ch.year !== selectedYear) return false;
 
       if (statusFilter === 'ai_only' && ch.aiOnlyCount === 0) return false;
-      if (statusFilter === 'need_work' && ch.humanPartialCount === 0 && ch.untranslatedCount === 0) return false;
-      if (statusFilter === 'human_full' && ch.humanFullCount < ch.totalStories) return false;
+      if (
+        statusFilter === 'need_work' &&
+        ch.humanPartialCount === 0 &&
+        ch.untranslatedCount === 0 &&
+        !ch.isPlaceholder
+      ) {
+        return false;
+      }
+      if (statusFilter === 'human_full' && (ch.isPlaceholder || ch.humanFullCount < ch.totalStories)) {
+        return false;
+      }
       if (statusFilter === 'mine') {
         if (!uid) return false;
         const eps = storiesByChapter.get(ch.chapterKey) ?? [];
@@ -1004,7 +1013,13 @@ export default function App() {
                             </div>
 
                             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              <span>共 {ch.totalStories} 话</span>
+                              {ch.isPlaceholder ? (
+                                <span className="inline-flex items-center gap-1 rounded bg-slate-500/12 px-1.5 py-0.5 font-medium text-slate-600 dark:text-slate-300">
+                                  卡片占位 · 暂无剧情脚本（可看卡图 / 待补充）
+                                </span>
+                              ) : (
+                                <span>共 {ch.totalStories} 话</span>
+                              )}
                               {ch.humanFullCount > 0 && (
                                 <span className="font-medium text-emerald-700 dark:text-emerald-400">
                                   人工全译 {ch.humanFullCount}
