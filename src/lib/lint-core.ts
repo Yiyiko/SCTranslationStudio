@@ -16,6 +16,7 @@ export const STORY_PATH_PREFIXES = [
   'produce_communication_televisions/',
   'business_unit_communication/',
   'poker_produce_events/',
+  'support_skills/',
 ] as const;
 
 export interface LintIssue {
