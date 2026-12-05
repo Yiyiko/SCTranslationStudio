@@ -242,7 +242,7 @@ export async function submitTranslationsToGitHub(params: {
     },
   );
 
-  // Poll up to ~40 seconds for Gatekeeper auto-merge / review feedback
+  // Poll up to ~60 seconds for Gatekeeper auto-merge / review feedback
   onProgress?.({
     step: 'polling',
     message: `PR #${pr.number} 已创建，等待云端 Gatekeeper 自动校验与合入...`,
@@ -251,7 +251,7 @@ export async function submitTranslationsToGitHub(params: {
   let finalState: SubmissionResult['state'] = 'open_pending';
   let gatekeeperComment = '';
 
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 15; i++) {
     await new Promise((r) => setTimeout(r, 4000));
     try {
       const prState = await ghApi<{ merged: boolean; state: string; labels: Array<{ name: string }> }>(
@@ -265,7 +265,11 @@ export async function submitTranslationsToGitHub(params: {
       const latestBody = comments[comments.length - 1]?.body ?? '';
       if (latestBody) gatekeeperComment = latestBody;
 
-      if (prState.merged) {
+      if (
+        prState.merged ||
+        (prState.state === 'closed' &&
+          (latestBody.includes('已通过兼容通道自动合入主库') || latestBody.includes('已自动合入主库')))
+      ) {
         finalState = 'merged';
         break;
       }
