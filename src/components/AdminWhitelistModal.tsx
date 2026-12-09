@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  CloudUpload,
   Crown,
   ExternalLink,
   Loader2,
   Power,
   RefreshCw,
   Shield,
+  Sparkles,
   Trash2,
   UserPlus,
   X,
@@ -17,6 +19,16 @@ import {
   lookupGitHubUserByLogin,
   saveAllowlistToGitHubMain,
 } from '../lib/github-allowlist';
+import {
+  DEFAULT_PLUGIN_REPO,
+  fetchLatestPluginSyncRun,
+  fetchPluginSyncStatus,
+  getPluginActionsUrl,
+  triggerPluginSync,
+  triggerScViewerCardSync,
+  type PluginSyncStatus,
+  type PluginWorkflowRun,
+} from '../lib/github-plugin-sync';
 import type {
   AllowlistConfig,
   AllowlistMode,
@@ -53,12 +65,50 @@ export function AdminWhitelistModal({
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newNote, setNewNote] = useState('');
 
+  const [pluginStatus, setPluginStatus] = useState<PluginSyncStatus | null>(null);
+  const [pluginStatusLoading, setPluginStatusLoading] = useState(false);
+  const [syncTriggering, setSyncTriggering] = useState(false);
+  const [scvTriggering, setScvTriggering] = useState(false);
+  const [activeSyncRun, setActiveSyncRun] = useState<PluginWorkflowRun | null>(null);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [syncError, setSyncError] = useState('');
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  const refreshPluginStatus = async () => {
+    if (!session) return;
+    setPluginStatusLoading(true);
+    try {
+      const status = await fetchPluginSyncStatus(settings, session.token);
+      setPluginStatus(status);
+      if (
+        status.latestRun &&
+        (status.latestRun.status === 'queued' || status.latestRun.status === 'in_progress')
+      ) {
+        setActiveSyncRun(status.latestRun);
+      }
+    } catch {
+      // Non-fatal: keep panel usable even if manifest probe fails
+    } finally {
+      setPluginStatusLoading(false);
+    }
+  };
+
   const refreshFromMain = async () => {
     if (!session) return;
     setLoading(true);
     setError('');
     try {
-      const { config: fresh, sha } = await fetchAllowlistFromGitHubMain(settings, session.token);
+      const [{ config: fresh, sha }] = await Promise.all([
+        fetchAllowlistFromGitHubMain(settings, session.token),
+        refreshPluginStatus(),
+      ]);
       setConfig(fresh);
       setFileSha(sha);
       await saveCachedAllowlist(fresh);
@@ -73,7 +123,10 @@ export function AdminWhitelistModal({
   useEffect(() => {
     if (open && session) {
       void refreshFromMain();
+    } else {
+      stopPolling();
     }
+    return () => stopPolling();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, session]);
 
@@ -173,7 +226,110 @@ export function AdminWhitelistModal({
     await commitChange({ ...config, mode }, `chore(allowlist): switch mode to ${mode}`);
   };
 
+  const startPollPluginSync = (triggeredAtMs: number, prevRunId: number | null) => {
+    stopPolling();
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const latest = await fetchLatestPluginSyncRun(settings, session.token);
+        if (latest) {
+          const isNewRun =
+            (prevRunId !== null && latest.id !== prevRunId) ||
+            Date.parse(latest.createdAt) >= triggeredAtMs - 15_000;
+          if (isNewRun) {
+            setActiveSyncRun(latest);
+            if (latest.status === 'completed') {
+              stopPolling();
+              if (latest.conclusion === 'success') {
+                setSyncNotice(
+                  '✅ 译文已同步并构建完成！GitHub Pages 约 30 秒发布生效，游戏内刷新页面即可加载最新译文。',
+                );
+                onToast('游戏插件译文同步完成，约 30 秒后刷新游戏生效');
+              } else {
+                setSyncError(`同步任务结束（${latest.conclusion ?? 'failed'}），请点击右侧链接查看 Actions 日志。`);
+              }
+              void refreshPluginStatus();
+              return;
+            }
+            setSyncNotice(
+              latest.status === 'queued'
+                ? '已触发同步任务，正在排队等待 GitHub Actions 分配执行器...'
+                : '正在同步 SCTranslationData-zh 译文并重新构建游戏插件数据...',
+            );
+          }
+        }
+      } catch {
+        // ignore transient polling error
+      }
+      if (attempts < 40) {
+        pollTimerRef.current = window.setTimeout(() => {
+          void poll();
+        }, 4000);
+      } else {
+        setSyncNotice('同步任务仍在云端运行，可点击右侧链接查看实时进度。');
+      }
+    };
+    pollTimerRef.current = window.setTimeout(() => {
+      void poll();
+    }, 3500);
+  };
+
+  const handleTriggerPluginSync = async () => {
+    setSyncTriggering(true);
+    setSyncError('');
+    setSyncNotice('正在向 ShinyColors-zh 发送手动同步指令...');
+    const prevRunId = pluginStatus?.latestRun?.id ?? activeSyncRun?.id ?? null;
+    try {
+      const res = await triggerPluginSync({ session, settings });
+      const viaLabel =
+        res.method === 'workflow_dispatch'
+          ? 'Workflow Dispatch'
+          : res.method === 'repository_dispatch'
+            ? 'Repository Dispatch'
+            : '同步触发标记';
+      setSyncNotice(`已通过 ${viaLabel} 触发同步任务，正在监听构建进度...`);
+      onToast('已触发 ShinyColors-zh 游戏插件同步，约 1 分钟后生效');
+      startPollPluginSync(Date.parse(res.triggeredAt), prevRunId);
+    } catch (e) {
+      setSyncNotice('');
+      setSyncError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncTriggering(false);
+    }
+  };
+
+  const handleTriggerScViewerSync = async () => {
+    setScvTriggering(true);
+    setSyncError('');
+    try {
+      await triggerScViewerCardSync({ session, settings });
+      setSyncNotice('已触发 sc-viewer.top 新卡与模板同步任务，约 1 分钟后刷新目录可见新卡。');
+      onToast('已触发 sc-viewer.top 新卡模板同步');
+    } catch (e) {
+      setSyncError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setScvTriggering(false);
+    }
+  };
+
+  const formatLocalTime = (iso: string | null | undefined): string => {
+    if (!iso) return '未知';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   const pendingIssuesUrl = `https://github.com/${settings.dataRepoOwner}/${settings.dataRepoName}/issues?q=is%3Aissue+is%3Aopen+label%3Awhitelist-request`;
+  const pluginActionsUrl =
+    activeSyncRun?.htmlUrl ??
+    pluginStatus?.latestRun?.htmlUrl ??
+    getPluginActionsUrl(settings.dataRepoOwner, DEFAULT_PLUGIN_REPO);
+  const pluginSyncRunning =
+    syncTriggering ||
+    activeSyncRun?.status === 'queued' ||
+    activeSyncRun?.status === 'in_progress';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
@@ -186,10 +342,10 @@ export function AdminWhitelistModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                译者白名单管理（仅管理员可见）
+                管理员控制台（白名单 & 游戏插件同步）
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                绑定 GitHub 不可变数字 ID · 双层锁死（客户端预检 + 云端 Gatekeeper 强拦截）
+                一键将译者上传的剧情同步至游戏插件 · 译者白名单双层锁死管理
               </p>
             </div>
           </div>
@@ -214,6 +370,124 @@ export function AdminWhitelistModal({
 
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          {/* Manual Sync to ShinyColors-zh Game Plugin */}
+          <div className="ag-glass space-y-3 rounded-2xl p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CloudUpload className="h-4 w-4 text-sky-500" />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  游戏插件译文同步（{settings.dataRepoOwner}/{DEFAULT_PLUGIN_REPO}）
+                </span>
+                {pluginSyncRunning ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                    同步构建中
+                  </span>
+                ) : pluginStatus?.isUpToDate ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    已同步最新
+                  </span>
+                ) : pluginStatus?.pluginSyncedCommit && pluginStatus?.dataLatestCommit ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                    有新译文待同步
+                  </span>
+                ) : null}
+              </div>
+              <a
+                href={pluginActionsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400"
+              >
+                查看 Actions 进度
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 rounded-xl bg-slate-900/5 px-3 py-2 text-[11px] text-slate-600 dark:bg-white/5 dark:text-slate-300 sm:grid-cols-2">
+              <div>
+                <span className="text-slate-400">游戏插件线上：</span>
+                {pluginStatusLoading && !pluginStatus ? (
+                  <span>读取中...</span>
+                ) : (
+                  <>
+                    <code className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                      {pluginStatus?.pluginSyncedCommit
+                        ? pluginStatus.pluginSyncedCommit.slice(0, 8)
+                        : '未知'}
+                    </code>
+                    {pluginStatus?.pluginVersion && (
+                      <span className="ml-1 text-[10px] text-slate-400">
+                        (v{pluginStatus.pluginVersion})
+                      </span>
+                    )}
+                    <div className="mt-0.5 text-[10px] text-slate-400">
+                      上次同步：{formatLocalTime(pluginStatus?.pluginGeneratedAt)}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-400">译文仓库最新：</span>
+                {pluginStatusLoading && !pluginStatus ? (
+                  <span>读取中...</span>
+                ) : (
+                  <>
+                    <code className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                      {pluginStatus?.dataLatestCommit
+                        ? pluginStatus.dataLatestCommit.slice(0, 8)
+                        : '未知'}
+                    </code>
+                    <div className="mt-0.5 text-[10px] text-slate-400">
+                      提交时间：{formatLocalTime(pluginStatus?.dataLatestAt)}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={pluginSyncRunning}
+                onClick={() => void handleTriggerPluginSync()}
+                className="ag-accent-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {pluginSyncRunning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CloudUpload className="h-3.5 w-3.5" />
+                )}
+                {pluginSyncRunning ? '正在同步进游戏插件...' : '立即同步译文进游戏插件'}
+              </button>
+              <button
+                type="button"
+                disabled={scvTriggering}
+                onClick={() => void handleTriggerScViewerSync()}
+                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white/75 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-white/15"
+                title="立刻从 sc-viewer.top 拉取最新卡面与空白原文模板"
+              >
+                {scvTriggering ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                )}
+                同步新卡模板（sc-viewer.top）
+              </button>
+            </div>
+
+            {syncNotice && (
+              <div className="rounded-xl bg-sky-500/12 px-3.5 py-2 text-[11px] text-sky-800 dark:text-sky-200">
+                {syncNotice}
+              </div>
+            )}
+            {syncError && (
+              <div className="rounded-xl bg-rose-500/12 px-3.5 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                {syncError}
+              </div>
+            )}
+          </div>
+
           {/* Gatekeeper Policy Mode */}
           {config && (
             <div className="ag-glass rounded-2xl p-4">

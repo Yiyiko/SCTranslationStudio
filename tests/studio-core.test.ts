@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, isUserAdmin, isUserAllowlisted } from '../src/lib/data-service';
+import {
+  fetchPluginSyncStatus,
+  isCommitSynced,
+  triggerPluginSync,
+} from '../src/lib/github-plugin-sync';
 import { lintStoryCsv, stageSubmissionFile } from '../src/lib/lint-core';
 import { importTxtIntoCsv, normalizeImportedLine } from '../src/lib/txt-import';
-import type { AllowlistConfig, CatalogStoryEntry, GitHubUser } from '../src/types/catalog';
+import type { AllowlistConfig, AuthSession, CatalogStoryEntry, GitHubUser } from '../src/types/catalog';
 
 const mockStory = (overrides: Partial<CatalogStoryEntry> = {}): CatalogStoryEntry => ({
   infoPath: 'produce_events/200401901.json',
@@ -235,5 +240,98 @@ describe('SCTranslationStudio lint & staging engine', () => {
     expect(isUserAllowlisted(al, renamedTranslator, DEFAULT_SETTINGS)).toBe(true);
     expect(isUserAllowlisted(al, disabledUser, DEFAULT_SETTINGS)).toBe(false);
     expect(isUserAllowlisted(al, stranger, DEFAULT_SETTINGS)).toBe(false);
+  });
+
+  it('compares plugin sync commits and cascades workflow_dispatch -> repository_dispatch -> trigger_file fallback', async () => {
+    expect(isCommitSynced('fbdc7a9d80c8', 'fbdc7a9d')).toBe(true);
+    expect(isCommitSynced('fbdc7a9d', '74709b17')).toBe(false);
+    expect(isCommitSynced(null, '74709b17')).toBe(false);
+
+    const adminSession: AuthSession = {
+      token: 'ghp_test_token',
+      user: { id: 361829602, login: 'Yiyiko', name: 'Yiyiko', avatar_url: '', html_url: '' },
+      translatorDisplayName: 'Yiyiko',
+      authMode: 'pat',
+    };
+
+    // 1. Direct workflow_dispatch succeeds on first try
+    const mockFetch1 = vi.fn(async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
+    const res1 = await triggerPluginSync({
+      session: adminSession,
+      settings: DEFAULT_SETTINGS,
+      fetchImpl: mockFetch1,
+    });
+    expect(res1.method).toBe('workflow_dispatch');
+    expect(mockFetch1).toHaveBeenCalledTimes(1);
+
+    // 2. Falls back to repository_dispatch when workflow_dispatch returns 403
+    let calls2 = 0;
+    const mockFetch2 = vi.fn(async () => {
+      calls2 += 1;
+      return calls2 === 1
+        ? new Response(JSON.stringify({ message: 'Forbidden' }), { status: 403 })
+        : new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    const res2 = await triggerPluginSync({
+      session: adminSession,
+      settings: DEFAULT_SETTINGS,
+      fetchImpl: mockFetch2,
+    });
+    expect(res2.method).toBe('repository_dispatch');
+    expect(calls2).toBe(2);
+
+    // 3. Falls back to Contents API data/sync-trigger.json when both dispatches return 403
+    const urls3: string[] = [];
+    const mockFetch3 = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      urls3.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.includes('/dispatches')) {
+        return new Response(JSON.stringify({ message: 'Forbidden' }), { status: 403 });
+      }
+      if (url.includes('/contents/data/sync-trigger.json') && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({ sha: 'prev_sha_123' }), { status: 200 });
+      }
+      if (url.includes('/contents/data/sync-trigger.json') && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ content: { sha: 'next_sha_456' } }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+    const res3 = await triggerPluginSync({
+      session: adminSession,
+      settings: DEFAULT_SETTINGS,
+      fetchImpl: mockFetch3,
+    });
+    expect(res3.method).toBe('trigger_file');
+    expect(urls3.some((u) => u.startsWith('PUT ') && u.includes('data/sync-trigger.json'))).toBe(true);
+
+    // 4. fetchPluginSyncStatus correctly flags behind vs up-to-date
+    const mockStatusFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('manifest.json')) {
+        return new Response(
+          JSON.stringify({
+            version: '0.3.18',
+            generatedAt: '2026-12-08T20:49:40Z',
+            upstreamCommit: 'fbdc7a9d80c8',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/commits/main')) {
+        return new Response(
+          JSON.stringify({
+            sha: '74709b179999',
+            commit: { message: 'feat(story): new translation', committer: { date: '2026-12-09T14:20:00Z' } },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const status = await fetchPluginSyncStatus(DEFAULT_SETTINGS, 'ghp_test', undefined, mockStatusFetch);
+    expect(status.pluginVersion).toBe('0.3.18');
+    expect(status.isUpToDate).toBe(false);
+    expect(status.dataLatestCommit).toBe('74709b179999');
   });
 });

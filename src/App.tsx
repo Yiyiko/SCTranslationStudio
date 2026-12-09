@@ -429,10 +429,10 @@ export default function App() {
                 type="button"
                 onClick={() => setAdminWhitelistOpen(true)}
                 className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300"
-                title="管理员：在线管理译者上传白名单与严格/审核模式"
+                title="管理员控制台：手动同步译文进游戏插件 & 译者白名单管理"
               >
                 <Crown className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">白名单</span>
+                <span className="hidden sm:inline">管理员</span>
               </button>
             )}
 
