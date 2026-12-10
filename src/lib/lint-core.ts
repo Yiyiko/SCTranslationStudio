@@ -78,6 +78,17 @@ const UNTRANSLATED_NAME_PAIRS: ReadonlyArray<[string, string]> = [
 
 const HAS_MEANINGFUL_RE = /[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9]/;
 
+export const DIALOGUE_LINE_MAX_LEN = 20;
+export const SELECT_LINE_MAX_LEN = 12;
+
+export function measureVisualWidth(line: string): number {
+  let width = 0;
+  for (const ch of line) {
+    width += ch.charCodeAt(0) <= 0x7f ? 0.5 : 1;
+  }
+  return Math.ceil(width);
+}
+
 export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
@@ -309,17 +320,16 @@ export function lintStoryCsv(csvText: string, fileLabel: string): LintIssue[] {
       }
     }
 
-    const maxLen = id === 'select' ? 11 : 17;
+    const maxLen = id === 'select' ? SELECT_LINE_MAX_LEN : DIALOGUE_LINE_MAX_LEN;
     for (const line of trans.split('\n')) {
-      let width = 0;
-      for (const ch of line) width += ch.charCodeAt(0) <= 0x7f ? 0.5 : 1;
-      if (Math.ceil(width) > maxLen) {
+      const width = measureVisualWidth(line);
+      if (width > maxLen) {
         issues.push({
           file: fileLabel,
           line: lineNo,
           severity: 'warning',
           rule: id === 'select' ? 'select-line-length' : 'text-line-length',
-          message: `单行视觉宽度 ${Math.ceil(width)} 超过建议值 ${maxLen} 字，建议用 \\n 断行`,
+          message: `单行视觉宽度 ${width} 超过建议值 ${maxLen} 字，建议用 \\n 断行`,
         });
         break;
       }

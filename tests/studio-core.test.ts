@@ -6,6 +6,7 @@ import {
   triggerPluginSync,
 } from '../src/lib/github-plugin-sync';
 import { lintStoryCsv, stageSubmissionFile } from '../src/lib/lint-core';
+import { parseStoryCsvForPreview } from '../src/lib/story-preview';
 import { importTxtIntoCsv, normalizeImportedLine } from '../src/lib/txt-import';
 import type { AllowlistConfig, AuthSession, CatalogStoryEntry, GitHubUser } from '../src/types/catalog';
 
@@ -333,5 +334,36 @@ describe('SCTranslationStudio lint & staging engine', () => {
     expect(status.pluginVersion).toBe('0.3.18');
     expect(status.isUpToDate).toBe(false);
     expect(status.dataLatestCommit).toBe('74709b179999');
+  });
+
+  it('uses relaxed 20-char dialogue & 12-char select thresholds and parses lines for 16:9 story preview', () => {
+    const line19 = '一二三四五六七八九十一二三四五六七八九';
+    const line20 = `${line19}十`;
+    const line25 = `${line20}一二三四五`;
+    const csv = [
+      'id,name,text,trans',
+      `2004019010001,恋鐘,おはよう,${line20}`,
+      `2004019010002,恋鐘,長いセリフ,${line25}`,
+      '2004019010003,プロデューサー,未翻訳,',
+      'select,,はい,一二三四五六七八九十一二',
+      '2004019010004,恋鐘,四行テスト,一行目\\n二行目\\n三行目\\n四行目',
+      'info,produce_events/200401901.json,,',
+      '译者,フォーラ,,',
+    ].join('\n');
+
+    const preview = parseStoryCsvForPreview(csv, 'test.csv');
+    expect(preview.translator).toBe('フォーラ');
+    expect(preview.lines).toHaveLength(5);
+    expect(preview.lines[0].isOverRecommended).toBe(false);
+    expect(preview.lines[0].issues).toHaveLength(0);
+    expect(preview.lines[1].isOverRecommended).toBe(true);
+    expect(preview.lines[1].isHardOverflow).toBe(true);
+    expect(preview.lines[2].isUntranslated).toBe(true);
+    expect(preview.lines[3].isSelect).toBe(true);
+    expect(preview.lines[3].isOverRecommended).toBe(false);
+    expect(preview.lines[4].isTooManyLines).toBe(true);
+    expect(preview.stats.missingCount).toBe(1);
+    expect(preview.stats.hardOverflowCount).toBe(1);
+    expect(preview.stats.tooManyLinesCount).toBe(1);
   });
 });

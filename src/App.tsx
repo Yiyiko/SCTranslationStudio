@@ -14,6 +14,7 @@ import {
   Hash,
   Loader2,
   LogOut,
+  Megaphone,
   Monitor,
   Moon,
   RefreshCw,
@@ -23,13 +24,25 @@ import {
   Sun,
   Upload,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { AdminWhitelistModal } from './components/AdminWhitelistModal';
+import { AnnouncementModal } from './components/AnnouncementModal';
 import { AuthModal } from './components/AuthModal';
 import { ChapterDrawer } from './components/ChapterDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import {
+  StoryPreviewModal,
+  type StoryPreviewLaunchPayload,
+} from './components/StoryPreviewModal';
 import { TxtToCsvModal } from './components/TxtToCsvModal';
 import { UploadModal } from './components/UploadModal';
+import {
+  LATEST_ANNOUNCEMENT_VERSION,
+  STUDIO_ANNOUNCEMENTS,
+  loadSeenAnnouncementVersion,
+  markAnnouncementSeen,
+} from './lib/announcements';
 import {
   checkAndSyncHotUpdate,
   exportChapterTemplatesZip,
@@ -105,7 +118,18 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [adminWhitelistOpen, setAdminWhitelistOpen] = useState(false);
+  const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [announcementBannerDismissed, setAnnouncementBannerDismissed] = useState(
+    () => loadSeenAnnouncementVersion() === LATEST_ANNOUNCEMENT_VERSION,
+  );
+  const [previewState, setPreviewState] = useState<{
+    open: boolean;
+    payload: StoryPreviewLaunchPayload | null;
+  }>({ open: false, payload: null });
   const [quickZipKey, setQuickZipKey] = useState<string | null>(null);
+
+  const latestAnnouncement = STUDIO_ANNOUNCEMENTS[0];
+  const hasUnreadAnnouncement = !announcementBannerDismissed;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -424,6 +448,19 @@ export default function App() {
 
           {/* Right Action Pills */}
           <div className="order-2 flex items-center gap-1.5 sm:gap-2 md:order-3">
+            <button
+              type="button"
+              onClick={() => setAnnouncementOpen(true)}
+              className="ag-glass-pill relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-500/15 dark:text-sky-300"
+              title="查看译者工作台更新公告与功能说明"
+            >
+              <Megaphone className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">公告</span>
+              {hasUnreadAnnouncement && (
+                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-white dark:ring-slate-900" />
+              )}
+            </button>
+
             {userIsAdmin && (
               <button
                 type="button"
@@ -555,6 +592,59 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="mx-auto max-w-7xl space-y-6 px-3 py-5 sm:px-6">
+        {/* Home Page Update Announcement Panel */}
+        {latestAnnouncement && !announcementBannerDismissed && (
+          <section className="ag-glass relative overflow-hidden rounded-3xl border border-sky-400/35 px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="ag-accent-btn inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white">
+                    <Megaphone className="h-3 w-3" />
+                    更新公告 v{latestAnnouncement.version}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {latestAnnouncement.date}
+                  </span>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {latestAnnouncement.title}
+                  </h2>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {latestAnnouncement.summary}
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-0.5 text-[11px] text-slate-700 dark:text-slate-200">
+                  {latestAnnouncement.highlights.slice(0, 3).map((item, idx) => (
+                    <span key={idx} className="truncate">
+                      • {item.split('：')[0]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementOpen(true)}
+                  className="ag-accent-btn rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white"
+                >
+                  查看完整公告
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    markAnnouncementSeen(LATEST_ANNOUNCEMENT_VERSION);
+                    setAnnouncementBannerDismissed(true);
+                  }}
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                  title="收起首页公告条（可随时从顶部「公告」按钮重新打开）"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
         {syncError && !catalog && (
           <div className="ag-glass rounded-3xl border-rose-500/30 p-8 text-center text-sm text-rose-700 dark:text-rose-300">
             <p className="font-semibold">无法连接汉化资源仓库索引</p>
@@ -1170,6 +1260,9 @@ export default function App() {
         onOpenTxtImport={(story) => {
           setTxtModalState({ open: true, story });
         }}
+        onOpenPreview={(payload) => {
+          setPreviewState({ open: true, payload });
+        }}
         onToast={showToast}
       />
 
@@ -1187,6 +1280,9 @@ export default function App() {
             title: story ? `${story.cardOrEventName} #${story.part}` : filename,
             preloadedFile: { name: filename, content: csvContent },
           });
+        }}
+        onOpenPreview={(payload) => {
+          setPreviewState({ open: true, payload });
         }}
         onToast={showToast}
       />
@@ -1207,7 +1303,27 @@ export default function App() {
         isAllowlisted={userIsAllowlisted}
         isAdmin={userIsAdmin}
         onRequestLogin={() => setAuthModalOpen(true)}
+        onOpenPreview={(payload) => {
+          setPreviewState({ open: true, payload });
+        }}
         onSubmittedRefresh={() => runHotUpdate(settings, true)}
+      />
+
+      <StoryPreviewModal
+        open={previewState.open}
+        payload={previewState.payload}
+        characters={catalog?.characters ?? []}
+        settings={settings}
+        onClose={() => setPreviewState({ open: false, payload: null })}
+        onToast={showToast}
+      />
+
+      <AnnouncementModal
+        open={announcementOpen}
+        onClose={() => {
+          setAnnouncementOpen(false);
+          setAnnouncementBannerDismissed(true);
+        }}
       />
 
       <AdminWhitelistModal

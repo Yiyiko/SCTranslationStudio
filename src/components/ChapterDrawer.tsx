@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Calendar,
   Download,
+  Eye,
   FileArchive,
   FileText,
   Hash,
@@ -24,6 +25,7 @@ import type {
   CatalogStoryEntry,
 } from '../types/catalog';
 import { OwnershipBadge, StatusBadge } from './StatusBadge';
+import type { StoryPreviewLaunchPayload } from './StoryPreviewModal';
 
 interface ChapterDrawerProps {
   chapter: CatalogChapterGroup | null;
@@ -33,6 +35,7 @@ interface ChapterDrawerProps {
   onClose: () => void;
   onOpenUpload: (targetStories: CatalogStoryEntry[], contextTitle: string) => void;
   onOpenTxtImport: (story: CatalogStoryEntry) => void;
+  onOpenPreview: (payload: StoryPreviewLaunchPayload) => void;
   onToast: (msg: string) => void;
 }
 
@@ -44,6 +47,7 @@ export function ChapterDrawer({
   onClose,
   onOpenUpload,
   onOpenTxtImport,
+  onOpenPreview,
   onToast,
 }: ChapterDrawerProps) {
   const [includeAiDraft, setIncludeAiDraft] = useState(false);
@@ -221,7 +225,25 @@ export function ChapterDrawer({
               />
               导出时附带 AI 参考译文（默认仅导出空白原文）
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {sortedStories.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenPreview({
+                      title: chapter.title,
+                      stories: sortedStories,
+                      initialStoryId: sortedStories[0].storyId,
+                      chapterArtUrl: activeArtUrl,
+                    })
+                  }
+                  className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                  title="无需游戏内拥有该卡，直接模拟游戏对话框逐句预览验收"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  整卡预览
+                </button>
+              )}
               <button
                 type="button"
                 disabled={zipBusy}
@@ -302,6 +324,22 @@ export function ChapterDrawer({
                 </div>
 
                 <div className="flex shrink-0 flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenPreview({
+                        title: `${chapter.title} #${story.part}`,
+                        stories: sortedStories,
+                        initialStoryId: story.storyId,
+                        chapterArtUrl: activeArtUrl,
+                      })
+                    }
+                    className="ag-glass-pill inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                    title="模拟 16:9 游戏对话框快速预览该话最新译文或核对排版"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    剧情预览
+                  </button>
                   <button
                     type="button"
                     disabled={!story.hasTemplate || singleBusyId === story.storyId}

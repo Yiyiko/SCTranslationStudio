@@ -280,6 +280,140 @@ export function getCardAssetUrl(relPath: string | null | undefined, settings: Ap
   return `${base}/${relPath.replace(/^\/+/, '')}`;
 }
 
+export function encodeRepoRelPath(relPath: string): string {
+  return relPath
+    .replace(/^\/+/, '')
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+export interface PreviewCsvFetchResult {
+  csvText: string;
+  source: 'human' | 'ai' | 'template';
+  sourceLabel: string;
+  mirrorUsed: string;
+}
+
+/**
+ * Fetch the best available CSV for a story in Studio's Local Story Previewer:
+ * human uploaded `data/story/...` (main / gh-pages mirrors) -> `ai/story/...` -> raw template.
+ */
+export async function fetchStoryCsvForPreview(
+  story: CatalogStoryEntry,
+  settings: AppSettings,
+): Promise<PreviewCsvFetchResult> {
+  const qs = `?t=${Date.now()}`;
+  const mirrors = getActiveMirrors(settings);
+  const rawMainBase = `https://raw.githubusercontent.com/${settings.dataRepoOwner}/${settings.dataRepoName}/main`;
+  const jsdelivrMainBase = `https://cdn.jsdelivr.net/gh/${settings.dataRepoOwner}/${settings.dataRepoName}@main`;
+
+  if (story.dataRelPath) {
+    const encoded = encodeRepoRelPath(story.dataRelPath);
+    const candidates = [...mirrors, rawMainBase, jsdelivrMainBase];
+    for (const base of candidates) {
+      try {
+        const resp = await fetch(`${base}/${encoded}${qs}`, { cache: 'no-store' });
+        if (resp.ok) {
+          return {
+            csvText: await resp.text(),
+            source: 'human',
+            sourceLabel: '已上传人工译文（主库最新）',
+            mirrorUsed: base,
+          };
+        }
+      } catch {
+        // Try next mirror
+      }
+    }
+  }
+
+  if (story.aiRelPath) {
+    try {
+      const { text, mirror } = await fetchWithMirrorFallback(story.aiRelPath, settings, true);
+      return {
+        csvText: text,
+        source: 'ai',
+        sourceLabel: 'AI 参考译文（待人工补翻）',
+        mirrorUsed: mirror,
+      };
+    } catch {
+      // Fall through to raw template
+    }
+  }
+
+  const tplPath = `templates/story/${story.cat}/${story.storyId}.csv`;
+  const { text, mirror } = await fetchWithMirrorFallback(tplPath, settings, true);
+  return {
+    csvText: text,
+    source: 'template',
+    sourceLabel: '日文原文模板（尚未翻译）',
+    mirrorUsed: mirror,
+  };
+}
+
+export interface StoryVisualCue {
+  bgUrl: string | null;
+  voiceUrl: string | null;
+  charLabel: string | null;
+}
+
+/**
+ * Best-effort, non-blocking fetch of raw official story JSON from sc-viewer cache
+ * to enrich the 16:9 previewer with real scene backgrounds (`bg`) and optional audio cues.
+ */
+export async function fetchStoryVisualCues(
+  infoPath: string | null | undefined,
+  settings: AppSettings,
+): Promise<{ byId: Map<string, StoryVisualCue>; bySeq: StoryVisualCue[] } | null> {
+  if (!infoPath) return null;
+  const base = (settings.cardArtBaseUrl || DEFAULT_SETTINGS.cardArtBaseUrl).replace(/\/+$/, '');
+  const cleanInfo = infoPath.replace(/^\/+/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(`${base}/json/${cleanInfo}`, { signal: controller.signal });
+    if (!resp.ok) return null;
+    const arr = (await resp.json()) as unknown;
+    if (!Array.isArray(arr)) return null;
+
+    const byId = new Map<string, StoryVisualCue>();
+    const bySeq: StoryVisualCue[] = [];
+    let currentBg: string | null = null;
+
+    for (const raw of arr) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      if (typeof item.bg === 'string' && item.bg.trim()) {
+        const bgClean = item.bg.trim();
+        currentBg = bgClean.includes('/')
+          ? `${base}/${bgClean.replace(/^\/+/, '')}`
+          : `${base}/images/event/bg/${bgClean}.jpg`;
+      }
+      if (item.text || item.select) {
+        const voiceRaw = typeof item.voice === 'string' && item.voice.trim() ? item.voice.trim() : null;
+        const cue: StoryVisualCue = {
+          bgUrl: currentBg,
+          voiceUrl: voiceRaw ? `${base}/sounds/voice/events/${voiceRaw}.m4a` : null,
+          charLabel: typeof item.charLabel === 'string' ? item.charLabel : null,
+        };
+        bySeq.push(cue);
+        if (item.id !== undefined && item.id !== null) {
+          const idKey = String(item.id).trim();
+          if (idKey && idKey !== '0' && !byId.has(idKey)) {
+            byId.set(idKey, cue);
+          }
+        }
+      }
+    }
+    return { byId, bySeq };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchRawTemplateCsv(
   story: CatalogStoryEntry,
   settings: AppSettings,

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   ExternalLink,
+  Eye,
   FileArchive,
   FileCheck2,
   Loader2,
@@ -31,6 +32,7 @@ import type {
   AuthSession,
   CatalogStoryEntry,
 } from '../types/catalog';
+import type { StoryPreviewLaunchPayload } from './StoryPreviewModal';
 
 interface UploadModalProps {
   open: boolean;
@@ -46,6 +48,7 @@ interface UploadModalProps {
   isAllowlisted: boolean;
   isAdmin: boolean;
   onRequestLogin: () => void;
+  onOpenPreview: (payload: StoryPreviewLaunchPayload) => void;
   onSubmittedRefresh: () => Promise<void>;
 }
 
@@ -63,6 +66,7 @@ export function UploadModal({
   isAllowlisted,
   isAdmin,
   onRequestLogin,
+  onOpenPreview,
   onSubmittedRefresh,
 }: UploadModalProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -554,14 +558,37 @@ export function UploadModal({
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setStaged((prev) => prev.filter((_, i) => i !== idx))}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600"
-                          title="移除该文件"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenPreview({
+                                title: item.matchedStory
+                                  ? `${item.matchedStory.cardOrEventName} #${item.matchedStory.part}`
+                                  : item.originalName,
+                                initialCsv: {
+                                  name: item.suggestedRepoPath ?? item.originalName,
+                                  content: item.normalizedContent,
+                                  sourceLabel: '上传前本地试看（已含当前署名）',
+                                  story: item.matchedStory,
+                                },
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-500/25 dark:text-emerald-300"
+                            title="上传前直接模拟 16:9 游戏对话框检查换行与错漏"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            预览效果
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStaged((prev) => prev.filter((_, i) => i !== idx))}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600"
+                            title="移除该文件"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );

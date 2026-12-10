@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   Download,
+  Eye,
   FileSpreadsheet,
   FileText,
   Loader2,
@@ -16,6 +17,7 @@ import {
 import { fetchRawTemplateCsv, triggerFileDownload } from '../lib/data-service';
 import { importTxtIntoCsv } from '../lib/txt-import';
 import type { AppSettings, AuthSession, CatalogStoryEntry } from '../types/catalog';
+import type { StoryPreviewLaunchPayload } from './StoryPreviewModal';
 
 interface TxtToCsvModalProps {
   open: boolean;
@@ -25,6 +27,7 @@ interface TxtToCsvModalProps {
   settings: AppSettings;
   session: AuthSession | null;
   onSendToUploader: (filename: string, csvContent: string, story: CatalogStoryEntry | null) => void;
+  onOpenPreview: (payload: StoryPreviewLaunchPayload) => void;
   onToast: (msg: string) => void;
 }
 
@@ -36,6 +39,7 @@ export function TxtToCsvModal({
   settings,
   session,
   onSendToUploader,
+  onOpenPreview,
   onToast,
 }: TxtToCsvModalProps) {
   const csvInputRef = useRef<HTMLInputElement | null>(null);
@@ -461,6 +465,28 @@ export function TxtToCsvModal({
               className="rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10"
             >
               取消
+            </button>
+            <button
+              type="button"
+              disabled={!result || !result.aligned}
+              onClick={() => {
+                if (!result) return;
+                onOpenPreview({
+                  title: selectedStory
+                    ? `${selectedStory.cardOrEventName} #${selectedStory.part}`
+                    : templateFilename || 'TXT 导入预览',
+                  initialCsv: {
+                    name: templateFilename || 'imported.csv',
+                    content: result.outputCsv,
+                    sourceLabel: 'TXT 导入实时试看',
+                    story: selectedStory,
+                  },
+                });
+              }}
+              className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 px-4 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/15 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-300"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              模拟预览
             </button>
             <button
               type="button"
