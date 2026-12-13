@@ -160,6 +160,7 @@ export interface AuthSession {
 }
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type PreviewModePreference = 'quick' | 'performance';
 
 export interface AppSettings {
   dataRepoOwner: string;
@@ -167,6 +168,8 @@ export interface AppSettings {
   mirrorBaseUrls: string[];
   customMirrorUrl: string;
   cardArtBaseUrl: string;
+  performanceAssetBaseUrl: string;
+  defaultPreviewMode: PreviewModePreference;
   githubOAuthClientId: string;
   autoCheckUpdatesOnStart: boolean;
   themeMode: ThemeMode;

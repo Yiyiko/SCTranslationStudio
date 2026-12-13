@@ -8,15 +8,32 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.4.1';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.5.0';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-13',
+    title: '预览器重磅升级：新增「完整演出」播放模式（PixiJS + Spine 动态立绘与全音频）',
+    badge: 'NEW',
+    summary:
+      '现在可以在工作台预览窗口一键切换「快速校对」与「完整演出」双模式！演出模式直接按游戏前端逻辑渲染 Spine 立绘动作/表情、背景转场、BGM/SE/语音与圆体对话框，并支持边看演出边改译文。',
+    highlights: [
+      '🎭 游戏级完整演出模式：嵌入开源 ShinyScenarioViewer（AGPL-3.0-only）独立子播放器，在线流式加载背景、Spine 动态立绘、still/movie、BGM/SE 与角色语音，无需提前下载本地素材包。',
+      '🔄 双模式无缝协同 + 实时热改：点右侧台词列表可跳播到指定句，播放推进时列表自动高亮跟随；开启「实时编辑译文」改字后约 0.35 秒直接刷新演出对话框，无需重播整话。',
+      '🎛️ 内置控制与录屏友好：支持手动 / 自动 / 快进 / 游戏内对话日志（含语音重播）、总音量滑块，并保留原版快捷键（F2 绿幕、F3 隐藏立绘、F4 隐藏 UI）。',
+      '⚙️ 设置可配素材源与默认模式：可在设置中自定义演出素材源镜像与桌面端默认预览模式（移动端保持轻量快速模式优先）。',
+    ],
+    tips: [
+      '浏览器默认限制自动播放声音，进入完整演出模式后点击一次画面即可启动播放与音频。',
+      '如使用完整演出模式录屏制作汉化视频投稿，请按原作者要求在简介中注明使用了 ShinyScenarioViewer。',
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-13',
     title: '新增「译者本人撤回错传译文」入口 & 云端门禁安全护航',
-    badge: 'NEW',
     summary:
       '如果不小心传错了话数或测试译文，现在译者本人可以直接在卡片抽屉中一键撤回自己上传的译文并清除归属记录，无需手动操作 Git！',
     highlights: [

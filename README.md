@@ -34,3 +34,8 @@ pnpm test       # 单元测试
 pnpm build      # 生产构建
 pnpm tauri dev  # 启动 Tauri v2 桌面端（需安装 Rust & MSVC Build Tools）
 ```
+
+## 开源致谢与完整演出播放器许可说明
+
+- 本工作台预览器的**「完整演出」模式**以独立 iframe 子程序方式嵌入了开源项目 [AsaHikari/ShinyScenarioViewer](https://github.com/AsaHikari/ShinyScenarioViewer)（基于 commit `66e8d760`），该子目录位于 [`public/scenario-player/`](./public/scenario-player/)，遵循 **GNU Affero General Public License v3.0 only**（详见 [`public/scenario-player/LICENSE`](./public/scenario-player/LICENSE) 与 [`public/scenario-player/PATCHES.md`](./public/scenario-player/PATCHES.md)）。
+- 如使用完整演出模式录屏用于剧情汉化展示或视频投稿，请按原作者要求在简介中注明使用了 ShinyScenarioViewer。

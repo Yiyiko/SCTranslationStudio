@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ],
   customMirrorUrl: '',
   cardArtBaseUrl: 'https://service.sc-viewer.top/convert/cache',
+  performanceAssetBaseUrl: 'https://service.sc-viewer.top/custom',
+  defaultPreviewMode: 'quick',
   githubOAuthClientId: '',
   autoCheckUpdatesOnStart: true,
   themeMode: 'system',
@@ -372,6 +374,52 @@ export interface StoryVisualCue {
   charLabel: string | null;
 }
 
+const rawScenarioJsonCache = new Map<string, Record<string, unknown>[]>();
+
+/**
+ * Fetches raw official enza scenario JSON from sc-viewer cache (with fallback to performance asset mirror)
+ * and caches up to 20 recently viewed episodes in memory so Quick Mode visual cues and Performance Mode
+ * never download the same JSON twice.
+ */
+export async function fetchRawScenarioJson(
+  infoPath: string | null | undefined,
+  settings: AppSettings,
+): Promise<Record<string, unknown>[] | null> {
+  if (!infoPath) return null;
+  const cleanInfo = infoPath.replace(/^\/+/, '');
+  const primaryBase = (settings.cardArtBaseUrl || DEFAULT_SETTINGS.cardArtBaseUrl).replace(/\/+$/, '');
+  const perfBase = (
+    settings.performanceAssetBaseUrl || DEFAULT_SETTINGS.performanceAssetBaseUrl
+  ).replace(/\/+$/, '');
+  const cacheKey = `${primaryBase}|${perfBase}|${cleanInfo}`;
+  const cached = rawScenarioJsonCache.get(cacheKey);
+  if (cached) return cached;
+
+  const bases = primaryBase === perfBase ? [primaryBase] : [primaryBase, perfBase];
+  for (const base of bases) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(`${base}/json/${cleanInfo}`, { signal: controller.signal });
+      if (!resp.ok) continue;
+      const arr = (await resp.json()) as unknown;
+      if (!Array.isArray(arr)) continue;
+      const typed = arr.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
+      if (rawScenarioJsonCache.size >= 20) {
+        const oldest = rawScenarioJsonCache.keys().next().value;
+        if (oldest) rawScenarioJsonCache.delete(oldest);
+      }
+      rawScenarioJsonCache.set(cacheKey, typed);
+      return typed;
+    } catch {
+      // Try next candidate base
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 /**
  * Best-effort, non-blocking fetch of raw official story JSON from sc-viewer cache
  * to enrich the 16:9 previewer with real scene backgrounds (`bg`) and optional audio cues.
@@ -382,50 +430,37 @@ export async function fetchStoryVisualCues(
 ): Promise<{ byId: Map<string, StoryVisualCue>; bySeq: StoryVisualCue[] } | null> {
   if (!infoPath) return null;
   const base = (settings.cardArtBaseUrl || DEFAULT_SETTINGS.cardArtBaseUrl).replace(/\/+$/, '');
-  const cleanInfo = infoPath.replace(/^\/+/, '');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
-  try {
-    const resp = await fetch(`${base}/json/${cleanInfo}`, { signal: controller.signal });
-    if (!resp.ok) return null;
-    const arr = (await resp.json()) as unknown;
-    if (!Array.isArray(arr)) return null;
+  const arr = await fetchRawScenarioJson(infoPath, settings);
+  if (!arr) return null;
 
-    const byId = new Map<string, StoryVisualCue>();
-    const bySeq: StoryVisualCue[] = [];
-    let currentBg: string | null = null;
+  const byId = new Map<string, StoryVisualCue>();
+  const bySeq: StoryVisualCue[] = [];
+  let currentBg: string | null = null;
 
-    for (const raw of arr) {
-      if (!raw || typeof raw !== 'object') continue;
-      const item = raw as Record<string, unknown>;
-      if (typeof item.bg === 'string' && item.bg.trim()) {
-        const bgClean = item.bg.trim();
-        currentBg = bgClean.includes('/')
-          ? `${base}/${bgClean.replace(/^\/+/, '')}`
-          : `${base}/images/event/bg/${bgClean}.jpg`;
-      }
-      if (item.text || item.select) {
-        const voiceRaw = typeof item.voice === 'string' && item.voice.trim() ? item.voice.trim() : null;
-        const cue: StoryVisualCue = {
-          bgUrl: currentBg,
-          voiceUrl: voiceRaw ? `${base}/sounds/voice/events/${voiceRaw}.m4a` : null,
-          charLabel: typeof item.charLabel === 'string' ? item.charLabel : null,
-        };
-        bySeq.push(cue);
-        if (item.id !== undefined && item.id !== null) {
-          const idKey = String(item.id).trim();
-          if (idKey && idKey !== '0' && !byId.has(idKey)) {
-            byId.set(idKey, cue);
-          }
+  for (const item of arr) {
+    if (typeof item.bg === 'string' && item.bg.trim()) {
+      const bgClean = item.bg.trim();
+      currentBg = bgClean.includes('/')
+        ? `${base}/${bgClean.replace(/^\/+/, '')}`
+        : `${base}/images/event/bg/${bgClean}.jpg`;
+    }
+    if (item.text || item.select) {
+      const voiceRaw = typeof item.voice === 'string' && item.voice.trim() ? item.voice.trim() : null;
+      const cue: StoryVisualCue = {
+        bgUrl: currentBg,
+        voiceUrl: voiceRaw ? `${base}/sounds/voice/events/${voiceRaw}.m4a` : null,
+        charLabel: typeof item.charLabel === 'string' ? item.charLabel : null,
+      };
+      bySeq.push(cue);
+      if (item.id !== undefined && item.id !== null) {
+        const idKey = String(item.id).trim();
+        if (idKey && idKey !== '0' && !byId.has(idKey)) {
+          byId.set(idKey, cue);
         }
       }
     }
-    return { byId, bySeq };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
+  return { byId, bySeq };
 }
 
 export async function fetchRawTemplateCsv(

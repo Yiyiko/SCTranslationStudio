@@ -142,6 +142,39 @@ export function SettingsModal({
             />
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                完整演出素材源 URL（Spine / 音频 / 背景）
+              </label>
+              <input
+                type="text"
+                value={draft.performanceAssetBaseUrl}
+                onChange={(e) => setDraft({ ...draft, performanceAssetBaseUrl: e.target.value })}
+                placeholder="https://service.sc-viewer.top/custom"
+                className="ag-glass-input w-full rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                默认预览模式（移动端默认快速）
+              </label>
+              <select
+                value={draft.defaultPreviewMode}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    defaultPreviewMode: e.target.value === 'performance' ? 'performance' : 'quick',
+                  })
+                }
+                className="ag-glass-input w-full rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+              >
+                <option value="quick">快速模式（20/24 字宽标尺校对）</option>
+                <option value="performance">完整演出模式（Pixi + Spine 动态立绘）</option>
+              </select>
+            </div>
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
               自定义索引加速镜像地址（可选）
@@ -198,6 +231,19 @@ export function SettingsModal({
             </button>
           </div>
           {updateMsg && <p className="text-xs text-sky-600 dark:text-sky-400">{updateMsg}</p>}
+
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            完整演出播放内核基于开源项目{' '}
+            <a
+              href="https://github.com/AsaHikari/ShinyScenarioViewer"
+              target="_blank"
+              rel="noreferrer"
+              className="text-sky-500 underline"
+            >
+              AsaHikari/ShinyScenarioViewer
+            </a>
+            （AGPL-3.0-only，补丁源码位于本仓库 <code className="font-mono">public/scenario-player/</code>）。如使用录屏投稿，请按原作者说明注明播放器来源。
+          </p>
 
           <div className="flex justify-end gap-2 pt-2">
             <button

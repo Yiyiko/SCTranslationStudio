@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Eye,
   FileUp,
   History,
@@ -69,6 +70,7 @@ import type {
 } from '../types/catalog';
 import { LineEditor } from './preview/LineEditor';
 import { TranscriptSidebar, type LineFilter } from './preview/TranscriptSidebar';
+import { ScenarioPlayerFrame } from './ScenarioPlayerFrame';
 
 export interface StoryPreviewLaunchPayload {
   title: string;
@@ -156,6 +158,18 @@ export function StoryPreviewModal({
   const [editorDoc, setEditorDoc] = useState<EditableStoryDoc | null>(null);
   const [debouncedCsvText, setDebouncedCsvText] = useState('');
   const [editMode, setEditMode] = useState(false);
+
+  // Quick vs Full Pixi+Spine Performance mode + bidirectional iframe bridge signals
+  const [stageMode, setStageMode] = useState<'quick' | 'performance'>('quick');
+  const [seekRequest, setSeekRequest] = useState<{ seq: number; lineIndex: number } | null>(null);
+  const [patchRequest, setPatchRequest] = useState<{
+    seq: number;
+    lineIndex: number;
+    text: string;
+  } | null>(null);
+  const seekSeqRef = useRef(0);
+  const patchSeqRef = useRef(0);
+  const patchTimerRef = useRef<number | null>(null);
 
   // Draft autosave / restore
   const [pendingDraft, setPendingDraft] = useState<StoryEditorDraft | null>(null);
@@ -275,6 +289,12 @@ export function StoryPreviewModal({
     setBgFailed(false);
     setEditMode(Boolean(payload.startInEditMode));
     setLiveCloudConflict(null);
+    setSeekRequest(null);
+    setPatchRequest(null);
+    const preferPerformance =
+      settings.defaultPreviewMode === 'performance' &&
+      (typeof window === 'undefined' || window.innerWidth >= 900);
+    setStageMode(preferPerformance ? 'performance' : 'quick');
 
     if (payload.initialCsv) {
       setActiveStoryId(payload.initialCsv.story?.storyId ?? payload.initialStoryId ?? null);
@@ -301,6 +321,34 @@ export function StoryPreviewModal({
       setLoadError('当前卡片暂无可加载的剧情文件，你可以直接拖入本地 .csv 文件进行预览或编辑。');
     }
   }, [open, payload, stories, loadRemoteStory, initLoadedDocument]);
+
+  // Cleanup pending debounced live-patch timer on unmount
+  useEffect(() => {
+    return () => {
+      if (patchTimerRef.current !== null) {
+        window.clearTimeout(patchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const requestStageSeek = useCallback((lineIndex: number) => {
+    seekSeqRef.current += 1;
+    setSeekRequest({ seq: seekSeqRef.current, lineIndex });
+  }, []);
+
+  const schedulePerformanceTextPatch = useCallback(
+    (lineIndex: number, text: string) => {
+      if (stageMode !== 'performance') return;
+      if (patchTimerRef.current !== null) {
+        window.clearTimeout(patchTimerRef.current);
+      }
+      patchTimerRef.current = window.setTimeout(() => {
+        patchSeqRef.current += 1;
+        setPatchRequest({ seq: patchSeqRef.current, lineIndex, text });
+      }, 350);
+    },
+    [stageMode],
+  );
 
   // Debounce full CSV serialization for lint/sidebar updates (~250ms)
   useEffect(() => {
@@ -671,6 +719,7 @@ export function StoryPreviewModal({
     if (wrapped) {
       setAutoPlaying(false);
       setCurrentIndex(wrapped.index);
+      if (stageMode === 'performance') requestStageSeek(wrapped.index);
     } else {
       onToast('当前话全部台词 0 漏译、0 排版警告！');
     }
@@ -685,6 +734,7 @@ export function StoryPreviewModal({
     if (wrapped) {
       setAutoPlaying(false);
       setCurrentIndex(wrapped.index);
+      if (stageMode === 'performance') requestStageSeek(wrapped.index);
     } else {
       onToast('本话已全部翻译完成！');
     }
@@ -808,6 +858,41 @@ export function StoryPreviewModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Quick Mode vs Full Pixi+Spine Performance Mode Toggle */}
+            {editorDoc && editorDoc.lines.length > 0 && (
+              <div className="ag-glass-pill inline-flex items-center rounded-xl p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setStageMode('quick')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition ${
+                    stageMode === 'quick'
+                      ? 'ag-accent-btn text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                  title="快速模式：即时渲染 20/24 字宽标尺与排版校对"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  快速
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoPlaying(false);
+                    setStageMode('performance');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition ${
+                    stageMode === 'performance'
+                      ? 'ag-accent-btn text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                  title="完整演出模式：PixiJS + Spine 动态立绘、BGM、SE 与语音完整播放"
+                >
+                  <Clapperboard className="h-3.5 w-3.5" />
+                  完整演出
+                </button>
+              </div>
+            )}
+
             {editorDoc && editorDoc.lines.length > 0 && (
               <button
                 type="button"
@@ -960,8 +1045,28 @@ export function StoryPreviewModal({
               </div>
             ) : (
               <div>
-                {/* 16:9 Authentic ShinyColors Dialogue Simulator Stage */}
+                {/* 16:9 Stage: Full Pixi+Spine Performance Player OR Quick Lint Simulator */}
                 <div className={editMode ? 'mx-auto w-full max-w-[680px]' : 'w-full'}>
+                  {stageMode === 'performance' && editorDoc ? (
+                    <ScenarioPlayerFrame
+                      infoPath={resolvedInfoPath}
+                      story={resolvedCatalogStory}
+                      title={payload.title}
+                      lines={editorDoc.lines}
+                      sessionKey={`${resolvedInfoPath ?? csvLabel}::${editorDoc.baseDigest}`}
+                      settings={settings}
+                      initialLineIndex={currentIndex}
+                      seekRequest={seekRequest}
+                      patchRequest={patchRequest}
+                      onTrackLineChange={(idx) => {
+                        setCurrentIndex(idx);
+                      }}
+                      onFallbackToQuick={(reason) => {
+                        setStageMode('quick');
+                        if (reason) onToast(reason);
+                      }}
+                    />
+                  ) : (
                   <div
                     onClick={() => {
                       setAutoPlaying(false);
@@ -1190,6 +1295,7 @@ export function StoryPreviewModal({
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
 
                 {/* Live Line Editor (when editMode is ON) */}
@@ -1202,17 +1308,32 @@ export function StoryPreviewModal({
                     onChangeTrans={(next) => {
                       setLiveCloudConflict(null);
                       setEditorDoc((prev) => (prev ? applyLineEdit(prev, currentLine.index, next) : prev));
+                      schedulePerformanceTextPatch(currentLine.index, next);
                     }}
                     onRevertLine={() => {
-                      setEditorDoc((prev) => (prev ? revertLineEdit(prev, currentLine.index) : prev));
+                      setEditorDoc((prev) => {
+                        if (!prev) return prev;
+                        const reverted = revertLineEdit(prev, currentLine.index);
+                        schedulePerformanceTextPatch(
+                          currentLine.index,
+                          reverted.lines[currentLine.index]?.trans ?? '',
+                        );
+                        return reverted;
+                      });
                     }}
                     onChangeTranslator={(next) => {
                       setEditorDoc((prev) => (prev ? updateDocTranslator(prev, next) : prev));
                     }}
-                    onPrevLine={() => setCurrentIndex((p) => Math.max(0, p - 1))}
-                    onNextLine={() =>
-                      setCurrentIndex((p) => Math.min(Math.max(0, totalLinesCount - 1), p + 1))
-                    }
+                    onPrevLine={() => {
+                      const target = Math.max(0, currentIndex - 1);
+                      setCurrentIndex(target);
+                      if (stageMode === 'performance') requestStageSeek(target);
+                    }}
+                    onNextLine={() => {
+                      const target = Math.min(Math.max(0, totalLinesCount - 1), currentIndex + 1);
+                      setCurrentIndex(target);
+                      if (stageMode === 'performance') requestStageSeek(target);
+                    }}
                     onNextUntranslated={handleJumpNextUntranslated}
                     onDownloadCsv={() => void handleSaveExport(true)}
                     onSaveLocalFile={() => void handleSaveExport(false)}
@@ -1244,14 +1365,16 @@ export function StoryPreviewModal({
                         disabled={currentIndex <= 0}
                         onClick={() => {
                           setAutoPlaying(false);
-                          setCurrentIndex((p) => Math.max(0, p - 1));
+                          const target = Math.max(0, currentIndex - 1);
+                          setCurrentIndex(target);
+                          if (stageMode === 'performance') requestStageSeek(target);
                         }}
                         className="ag-glass-pill inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white/80 disabled:opacity-40 dark:text-slate-200"
                       >
                         <ChevronLeft className="h-4 w-4" />
                         上一句
                       </button>
-                      {!editMode && (
+                      {!editMode && stageMode === 'quick' && (
                         <>
                           <button
                             type="button"
@@ -1282,7 +1405,9 @@ export function StoryPreviewModal({
                         disabled={currentIndex >= parsed.lines.length - 1}
                         onClick={() => {
                           setAutoPlaying(false);
-                          setCurrentIndex((p) => Math.min(parsed.lines.length - 1, p + 1));
+                          const target = Math.min(parsed.lines.length - 1, currentIndex + 1);
+                          setCurrentIndex(target);
+                          if (stageMode === 'performance') requestStageSeek(target);
                         }}
                         className="ag-glass-pill inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white/80 disabled:opacity-40 dark:text-slate-200"
                       >
@@ -1320,7 +1445,9 @@ export function StoryPreviewModal({
                       value={currentIndex}
                       onChange={(e) => {
                         setAutoPlaying(false);
-                        setCurrentIndex(Number(e.target.value));
+                        const target = Number(e.target.value);
+                        setCurrentIndex(target);
+                        if (stageMode === 'performance') requestStageSeek(target);
                       }}
                       className="h-1.5 flex-1 cursor-pointer accent-sky-500"
                     />
@@ -1369,6 +1496,7 @@ export function StoryPreviewModal({
             onSelectLine={(idx) => {
               setAutoPlaying(false);
               setCurrentIndex(idx);
+              if (stageMode === 'performance') requestStageSeek(idx);
             }}
             activeRowRef={activeRowRef}
             modifiedIndices={modifiedIndices}
