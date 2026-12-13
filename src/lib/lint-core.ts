@@ -47,7 +47,14 @@ export interface StagedSubmissionFile {
   issues: LintIssue[];
   errorCount: number;
   warningCount: number;
-  permissionStatus: 'allowed_claim' | 'allowed_self_update' | 'allowed_legacy_patch' | 'admin_review' | 'blocked_other_owner' | 'unmatched';
+  permissionStatus:
+    | 'allowed_claim'
+    | 'allowed_self_update'
+    | 'allowed_legacy_patch'
+    | 'allowed_admin_override'
+    | 'admin_review'
+    | 'blocked_other_owner'
+    | 'unmatched';
   permissionMessage: string;
 }
 
@@ -363,6 +370,7 @@ export function stageSubmissionFile(params: {
   fallbackTranslatorName: string;
   overrideTranslatorName?: string;
   forcedStory?: CatalogStoryEntry | null;
+  isAdmin?: boolean;
 }): StagedSubmissionFile {
   const {
     originalName,
@@ -374,6 +382,7 @@ export function stageSubmissionFile(params: {
     fallbackTranslatorName,
     overrideTranslatorName,
     forcedStory,
+    isAdmin = false,
   } = params;
 
   const parsed = parseStoryCsvInfo(rawContent);
@@ -443,12 +452,20 @@ export function stageSubmissionFile(params: {
       matchedStory.ownerGithubId !== null &&
       matchedStory.ownerGithubId !== currentUserId
     ) {
-      permissionStatus = 'blocked_other_owner';
-      permissionMessage = `🔒 归属保护：该剧情由译者 @${matchedStory.ownerGithubLogin ?? matchedStory.translator} 拥有，不可覆盖或删除他人译文`;
+      if (isAdmin) {
+        permissionStatus = 'allowed_admin_override';
+        permissionMessage = `👑 管理员权限：允许修订译者 @${matchedStory.ownerGithubLogin ?? matchedStory.translator} 的已有译文`;
+      } else {
+        permissionStatus = 'blocked_other_owner';
+        permissionMessage = `🔒 归属保护：该剧情由译者 @${matchedStory.ownerGithubLogin ?? matchedStory.translator} 拥有，不可覆盖或删除他人译文；如需修改请联系管理员开放权限`;
+      }
     } else if (matchedStory.status === 'human_partial') {
       permissionStatus = 'allowed_legacy_patch';
       permissionMessage =
         '🟡 历史部分漏译剧情：仅补齐空白行将自动合入并追加联合署名；若修改已有译文行则转交管理员审核';
+    } else if (isAdmin) {
+      permissionStatus = 'allowed_admin_override';
+      permissionMessage = `👑 管理员权限：允许修订已有历史人工译文（${matchedStory.translator}）`;
     } else {
       permissionStatus = 'admin_review';
       permissionMessage = `🛡️ 已有历史人工译文（${matchedStory.translator}）：提交后将进入管理员人工审批队列，不会自动覆盖`;

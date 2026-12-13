@@ -1314,6 +1314,18 @@ export default function App() {
         payload={previewState.payload}
         characters={catalog?.characters ?? []}
         settings={settings}
+        session={session}
+        isAdmin={userIsAdmin}
+        catalogByInfo={catalogByInfo}
+        onSubmitEditedCsv={({ name, content, story, title }) => {
+          setPreviewState({ open: false, payload: null });
+          setUploadState({
+            open: true,
+            stories: story ? [story] : [],
+            title,
+            preloadedFile: { name, content },
+          });
+        }}
         onClose={() => setPreviewState({ open: false, payload: null })}
         onToast={showToast}
       />

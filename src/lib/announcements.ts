@@ -8,15 +8,32 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.3.0';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.4.0';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.4.0',
+    date: '2026-12-13',
+    title: '预览器升级为「实时修改 & 逐句汉化」工作台 + 防覆盖他人译文保护',
+    badge: 'NEW',
+    summary:
+      '现在可以直接在 16:9 剧情预览器中边看画面边改译文，或直接打开未译模板逐句汉化；改完即可本地导出或按归属权限一键提交主库！',
+    highlights: [
+      '✍️ 实时编辑与逐句汉化：点击预览窗口顶部「实时编辑译文 / 开始逐句汉化」，仅开放译文列（trans）编辑并自动锁定编号/原文/说话人；输入每个字 0 延迟刷新上方 16:9 对话框与 20/24 字宽标尺。',
+      '⚡ 译者高效快捷键 + AI 参考对照：支持 Enter 下一句、Shift+Enter 句内换行、Ctrl+Enter 跳下一未译、Alt+↑/↓ 切句、Ctrl+S 快捷保存；若该话存在 AI 参考稿自动展示对照并支持一键采用。',
+      '💾 无损导出与本地草稿防丢：修改后约 1 秒自动保存草稿至本地，意外关闭或刷新可一键恢复；桌面版支持系统「另存为」与对本地打开的 CSV 原文件覆盖保存。',
+      '🔒 严格防覆盖他人译文：仅允许提交未译/纯 AI 剧情、本人已上传译文或仅补全空白行；他人已有译文将锁定提交并提示联系管理员开放权限（仍可下载到本地 CSV 保存）。',
+    ],
+    tips: [
+      '在右侧台词导航栏中可一键筛选「已改 / 漏译 / 超宽 / 问题」，修改过的句子会标有蓝点并支持单句还原。',
+      '下一阶段（v1.5.0）计划进一步接入完整 Pixi+Spine 演出播放模式，敬请期待！',
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-10',
     title: '新增 16:9 本地快速剧情预览器 & 放宽单行字宽建议值',
-    badge: 'NEW',
     summary:
       '即使游戏里没有拥有该卡片，现在也可以在工作台内直接模拟游戏对话框逐句预览、检查换行/漏译/超宽，上传前与上传后皆可秒级验收！',
     highlights: [

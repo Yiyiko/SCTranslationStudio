@@ -101,11 +101,12 @@ export function UploadModal({
       fallbackTranslatorName: session?.translatorDisplayName ?? '',
       overrideTranslatorName: proxyEnabled && proxyNameTrimmed ? proxyNameTrimmed : undefined,
       forcedStory: forcedSingle,
+      isAdmin,
     });
     setStaged([item]);
     setResult(null);
     setSubmitError('');
-  }, [open, preloadedFile, targetStories, catalogByInfo, catalogByStoryId, session]);
+  }, [open, preloadedFile, targetStories, catalogByInfo, catalogByStoryId, session, isAdmin]);
 
   // Live re-stage existing files whenever proxy-upload toggle or proxy translator name changes
   useEffect(() => {
@@ -123,10 +124,11 @@ export function UploadModal({
           fallbackTranslatorName: session?.translatorDisplayName ?? '',
           overrideTranslatorName: override,
           forcedStory: existing.matchedStory,
+          isAdmin,
         }),
       );
     });
-  }, [proxyEnabled, proxyNameTrimmed, catalogByInfo, catalogByStoryId, session]);
+  }, [proxyEnabled, proxyNameTrimmed, catalogByInfo, catalogByStoryId, session, isAdmin]);
 
   const summary = useMemo(() => {
     const blocked = staged.filter(
@@ -181,6 +183,7 @@ export function UploadModal({
           fallbackTranslatorName: session?.translatorDisplayName ?? '',
           overrideTranslatorName: override,
           forcedStory: forcedSingle,
+          isAdmin,
         }),
       );
 

@@ -9,7 +9,7 @@ import type {
   GitHubUser,
   RepoManifest,
 } from '../types/catalog';
-import { normalizeStoryCsv } from './lint-core';
+import { normalizeStoryCsv, parseStoryCsvInfo } from './lint-core';
 
 const DB_NAME = 'sc-translation-studio-db';
 const STORE_NAME = 'kv';
@@ -60,7 +60,7 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-async function idbGet<T>(key: string): Promise<T | null> {
+export async function idbGet<T>(key: string): Promise<T | null> {
   try {
     const db = await openDb();
     return await new Promise((resolve, reject) => {
@@ -74,7 +74,7 @@ async function idbGet<T>(key: string): Promise<T | null> {
   }
 }
 
-async function idbSet<T>(key: string, value: T): Promise<void> {
+export async function idbSet<T>(key: string, value: T): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -85,6 +85,20 @@ async function idbSet<T>(key: string, value: T): Promise<void> {
     });
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+export async function idbDelete(key: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -431,6 +445,101 @@ export async function fetchRawTemplateCsv(
   });
   const baseFilename = story.suggestedPath.split('/').pop() ?? `${story.storyId}.csv`;
   return { filename: baseFilename, content: normalized };
+}
+
+export async function fetchAiReferenceCsv(
+  story: CatalogStoryEntry | null | undefined,
+  settings: AppSettings,
+): Promise<string | null> {
+  if (!story?.aiRelPath) return null;
+  try {
+    const { text } = await fetchWithMirrorFallback(story.aiRelPath, settings, false);
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lightweight live check on GitHub `main` right before submitting from the editor,
+ * catching the race where another translator claimed/uploaded an untranslated or AI story
+ * while the current user was translating it locally.
+ */
+export async function checkLiveStoryCloudStatus(
+  story: CatalogStoryEntry,
+  settings: AppSettings,
+): Promise<{ existsOnMain: boolean; translator: string | null }> {
+  const targetRel = story.dataRelPath ?? story.suggestedPath;
+  if (!targetRel) return { existsOnMain: false, translator: null };
+
+  const encoded = encodeRepoRelPath(targetRel);
+  const qs = `?t=${Date.now()}`;
+  const rawMainUrl = `https://raw.githubusercontent.com/${settings.dataRepoOwner}/${settings.dataRepoName}/main/${encoded}${qs}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const resp = await fetch(rawMainUrl, { cache: 'no-store', signal: controller.signal });
+    if (!resp.ok) return { existsOnMain: false, translator: null };
+    const text = await resp.text();
+    const info = parseStoryCsvInfo(text);
+    return { existsOnMain: true, translator: info.translator || null };
+  } catch {
+    return { existsOnMain: false, translator: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export async function openLocalCsvWithPath(): Promise<{
+  name: string;
+  content: string;
+  filePath: string;
+} | null> {
+  if (!isTauriRuntime()) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const { readTextFile } = await import('@tauri-apps/plugin-fs');
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'CSV 剧情文件', extensions: ['csv'] }],
+  });
+  if (!selected || Array.isArray(selected)) return null;
+  const content = await readTextFile(selected);
+  const name = selected.split(/[\\/]/).pop() ?? 'local.csv';
+  return { name, content, filePath: selected };
+}
+
+export async function saveCsvFileLocally(
+  csvContent: string,
+  suggestedFilename: string,
+  options: { existingPath?: string | null; forceSaveAs?: boolean } = {},
+): Promise<{ savedPath: string | null; method: 'tauri_overwrite' | 'tauri_save_as' | 'browser_download' } | null> {
+  if (isTauriRuntime()) {
+    try {
+      const { writeTextFile } = await import('@tauri-apps/plugin-fs');
+      if (options.existingPath && !options.forceSaveAs) {
+        await writeTextFile(options.existingPath, csvContent);
+        return { savedPath: options.existingPath, method: 'tauri_overwrite' };
+      }
+      const { save } = await import('@tauri-apps/plugin-dialog');
+      const targetPath = await save({
+        defaultPath: suggestedFilename,
+        filters: [{ name: 'CSV 剧情文件', extensions: ['csv'] }],
+      });
+      if (!targetPath) return null; // User cancelled Save As dialog
+      await writeTextFile(targetPath, csvContent);
+      return { savedPath: targetPath, method: 'tauri_save_as' };
+    } catch {
+      // Gracefully fall back to browser download if native dialog/fs fails
+    }
+  }
+
+  triggerFileDownload(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }), suggestedFilename);
+  return { savedPath: null, method: 'browser_download' };
 }
 
 export function triggerFileDownload(blob: Blob, filename: string): void {

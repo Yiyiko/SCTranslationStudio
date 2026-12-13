@@ -335,10 +335,10 @@ export function ChapterDrawer({
                       })
                     }
                     className="ag-glass-pill inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
-                    title="模拟 16:9 游戏对话框快速预览该话最新译文或核对排版"
+                    title="模拟 16:9 游戏对话框预览最新译文、实时编辑或逐句汉化"
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    剧情预览
+                    预览 / 汉化
                   </button>
                   <button
                     type="button"
