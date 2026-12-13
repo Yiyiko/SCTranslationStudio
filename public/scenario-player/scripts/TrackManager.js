@@ -7,6 +7,7 @@ class TrackManager {
         this._stopTrackIndex = -1;
     }
 
+    get currentIndex() { return this._current; }
     get currentTrack() { return this._tracks[this._current]; }
     get nextTrack()    { return this._tracks[this._current + 1]; }
 

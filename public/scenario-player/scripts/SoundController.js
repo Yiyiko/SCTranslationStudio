@@ -9,9 +9,11 @@ class SoundController {
         this._currentVoice  = null;
         this._currentVoiceRes = null;
         this._currentLogVoice = null;
+        this._fadeTokens = new WeakMap();
         this._bgmVolume   = opts.bgmVolume   ?? 0.5;
         this._seVolume    = opts.seVolume    ?? 1.0;
         this._voiceVolume = opts.voiceVolume ?? 1.0;
+        this._uiSeVolume  = opts.uiSeVolume  ?? UI_INTERACTION_VOLUME;
 
         if (PIXI.sound) PIXI.sound.volumeAll = opts.masterVolume ?? 0.4;
     }
@@ -34,11 +36,16 @@ class SoundController {
     }
 
     removeSe() {
-        if (this._currentSe) { try { this._currentSe.stop(); } catch(_){}; this._currentSe = null; }
+        if (this._currentSe) {
+            this._cancelFade(this._currentSe);
+            try { this._currentSe.stop(); } catch(_){}
+            this._currentSe = null;
+        }
     }
 
     removeVoice() {
         if (this._currentVoice) {
+            this._cancelFade(this._currentVoice);
             try { this._currentVoice.stop(); } catch(_){};
             this._currentVoice = null;
             this._currentVoiceRes = null;
@@ -47,6 +54,7 @@ class SoundController {
 
     removeLogVoice() {
         if (this._currentLogVoice) {
+            this._cancelFade(this._currentLogVoice);
             try { this._currentLogVoice.stop(); } catch(_){};
             this._currentLogVoice = null;
         }
@@ -67,7 +75,12 @@ class SoundController {
         this.removeSe();
         this.removeVoice();
         this.removeLogVoice();
-        if (this._currentBgm) { try { this._currentBgm.stop(); } catch(_){}; this._currentBgm = null; this._currentBgmUrl = null; }
+        if (this._currentBgm) {
+            this._cancelFade(this._currentBgm);
+            try { this._currentBgm.stop(); } catch(_){};
+            this._currentBgm = null;
+            this._currentBgmUrl = null;
+        }
     }
 
     fadeOutAll(duration = 1200) {
@@ -97,7 +110,14 @@ class SoundController {
         }
         if (!res) res = this._loader.resources[UI_TAP_SE_KEY];
         if (!res || !res.sound) return;
-        try { res.sound.play({ loop: false }); } catch(_) {}
+        try {
+            const inst = res.sound.play({ loop: false });
+            if (inst) {
+                this._setVolume(inst,
+                    this._getVolume(inst, this._getVolume(res.sound, 1)) * this._uiSeVolume);
+            }
+            return inst;
+        } catch(_) { return null; }
     }
 
     playLogVoice(urlOrKey) {
@@ -107,7 +127,10 @@ class SoundController {
         if (!res || !res.sound) return null;
         try {
             this._currentLogVoice = res.sound.play({ loop: false });
-            if (this._currentLogVoice) this._setVolume(this._currentLogVoice, this._getVolume(this._currentLogVoice, 1) * this._voiceVolume);
+            if (this._currentLogVoice) {
+                this._cancelFade(this._currentLogVoice);
+                this._setVolume(this._currentLogVoice, this._getVolume(this._currentLogVoice, 1) * this._voiceVolume);
+            }
             return this._currentLogVoice;
         } catch(_) { return null; }
     }
@@ -135,6 +158,7 @@ class SoundController {
                     }
                 });
             } else {
+                this._cancelFade(oldBgm);
                 try { oldBgm.stop(); } catch(_) {}
             }
             this._currentBgm = null;
@@ -145,6 +169,8 @@ class SoundController {
         if (!res || !res.sound) return;
         try {
             const inst = res.sound.play({ loop: true, singleInstance: true });
+            this._cancelFade(inst);
+            try { inst.loop = true; } catch (_) {}
             this._currentBgm = inst;
             this._currentBgmUrl = url;
             const targetVolume = this._getVolume(inst, this._getVolume(res.sound, 0.5)) * this._bgmVolume;
@@ -163,7 +189,10 @@ class SoundController {
         if (!res || !res.sound) return;
         try {
             this._currentSe = res.sound.play({ loop: false });
-            if (this._currentSe) this._setVolume(this._currentSe, this._getVolume(this._currentSe, 1) * this._seVolume);
+            if (this._currentSe) {
+                this._cancelFade(this._currentSe);
+                this._setVolume(this._currentSe, this._getVolume(this._currentSe, 1) * this._seVolume);
+            }
         } catch(_) {}
     }
 
@@ -174,6 +203,7 @@ class SoundController {
         if (!res || !res.sound) return null;
         try {
             const inst = res.sound.play({ loop });
+            this._cancelFade(inst);
             this._currentVoice    = inst;
             this._currentVoiceRes = res;
             if (inst) this._setVolume(inst, this._getVolume(inst, 1) * this._voiceVolume);
@@ -190,7 +220,10 @@ class SoundController {
             clear();
             return;
         }
+        const token = this._cancelFade(inst);
         const finish = () => {
+            if (this._fadeTokens.get(inst) !== token) return;
+            this._fadeTokens.delete(inst);
             try { inst.stop(); } catch(_) {}
             clear();
         };
@@ -224,6 +257,7 @@ class SoundController {
                 return inst || null;
             case 'off':
                 if (inst) {
+                    this._cancelFade(inst);
                     try { inst.stop(); } catch(_) {}
                 }
                 this[slot.instance] = null;
@@ -275,16 +309,36 @@ class SoundController {
     }
 
     _fadeVolume(inst, volume, duration) {
+        const token = this._cancelFade(inst);
+        const complete = () => {
+            if (this._fadeTokens.get(inst) === token) this._fadeTokens.delete(inst);
+        };
         try {
             if (typeof gsap !== 'undefined') {
-                gsap.to(inst, { volume, duration: duration / 1000 });
+                gsap.to(inst, { volume, duration: duration / 1000, onComplete: complete });
             } else if (typeof TweenMax !== 'undefined') {
-                TweenMax.to(inst, duration / 1000, { volume });
+                TweenMax.to(inst, duration / 1000, { volume, onComplete: complete });
             } else {
                 this._setVolume(inst, volume);
+                complete();
             }
         } catch (_) {
             this._setVolume(inst, volume);
+            complete();
         }
+    }
+
+    _cancelFade(inst) {
+        if (!inst || (typeof inst !== 'object' && typeof inst !== 'function')) return null;
+        const token = {};
+        this._fadeTokens.set(inst, token);
+        try {
+            if (typeof gsap !== 'undefined' && typeof gsap.killTweensOf === 'function') {
+                gsap.killTweensOf(inst);
+            } else if (typeof TweenMax !== 'undefined' && typeof TweenMax.killTweensOf === 'function') {
+                TweenMax.killTweensOf(inst);
+            }
+        } catch (_) {}
+        return token;
     }
 }

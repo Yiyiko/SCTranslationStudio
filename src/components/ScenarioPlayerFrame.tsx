@@ -12,7 +12,9 @@ import {
   MonitorOff,
   Play,
   RotateCcw,
+  Sparkles,
   UserX,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -39,7 +41,10 @@ interface ScenarioPlayerFrameProps {
   patchRequest: { seq: number; lineIndex: number; text: string } | null;
   onTrackLineChange: (lineIndex: number) => void;
   onFallbackToQuick: (reason?: string) => void;
+  onOpenVideoExport?: () => void;
 }
+
+type RenderQualityPreset = 'performance' | 'balanced' | 'high';
 
 type FrameStage = 'fetching_json' | 'loading_assets' | 'await_start' | 'playing' | 'ended' | 'error';
 
@@ -55,6 +60,7 @@ export function ScenarioPlayerFrame({
   patchRequest,
   onTrackLineChange,
   onFallbackToQuick,
+  onOpenVideoExport,
 }: ScenarioPlayerFrameProps) {
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -75,6 +81,7 @@ export function ScenarioPlayerFrame({
   const [iframeReady, setIframeReady] = useState(false);
   const [loadSent, setLoadSent] = useState(false);
   const [activePreset, setActivePreset] = useState<'NORMAL' | 'AUTO' | 'FAST'>('NORMAL');
+  const [renderQuality, setRenderQuality] = useState<RenderQualityPreset>('balanced');
   const [volume, setVolume] = useState(0.45);
   const [muted, setMuted] = useState(false);
   const [currentHasVoice, setCurrentHasVoice] = useState(false);
@@ -134,8 +141,10 @@ export function ScenarioPlayerFrame({
   const iframeSrc = useMemo(
     () =>
       resolvedAssetBase
-        ? `./scenario-player/index.html?embed=1&language=cn&assetBase=${encodeURIComponent(resolvedAssetBase)}`
+        ? `./scenario-player/index.html?embed=1&language=cn&quality=${renderQuality}&assetBase=${encodeURIComponent(resolvedAssetBase)}`
         : null,
+    // Keep initial quality in URL; runtime changes use sczh:quality postMessage without reload
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [resolvedAssetBase],
   );
 
@@ -520,6 +529,35 @@ export function ScenarioPlayerFrame({
             )}
             {isFullscreen ? '退出全屏' : '全屏'}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              const order: RenderQualityPreset[] = ['performance', 'balanced', 'high'];
+              const next = order[(order.indexOf(renderQuality) + 1) % order.length];
+              setRenderQuality(next);
+              postToIframe({ type: 'sczh:quality', quality: next });
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition ${
+              renderQuality === 'high'
+                ? 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300'
+                : 'ag-glass-pill text-slate-600 hover:bg-white/80 dark:text-slate-300'
+            }`}
+            title="点击切换演出清晰度档位：流畅(1x) / 均衡(1.5x) / 高清(2.5x)"
+          >
+            <Sparkles className="h-3 w-3 text-amber-500" />
+            {renderQuality === 'high' ? '高清' : renderQuality === 'performance' ? '流畅' : '均衡'}
+          </button>
+          {onOpenVideoExport && (
+            <button
+              type="button"
+              onClick={onOpenVideoExport}
+              className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/12 px-2.5 py-1 font-semibold text-fuchsia-700 hover:bg-fuchsia-500/22 dark:text-fuchsia-300"
+              title="无 OBS 后台离线直出 1080p MP4 视频与 Aegisub .ass 字幕"
+            >
+              <Video className="h-3 w-3" />
+              直出 MP4 / ASS
+            </button>
+          )}
 
           <span className="mx-0.5 hidden h-3.5 w-px bg-slate-300/60 sm:inline-block dark:bg-white/15" />
 

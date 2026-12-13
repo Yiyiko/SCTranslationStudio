@@ -95,6 +95,7 @@ function initEmbedBridge(defaultLanguage) {
 
     let activeAdvPlayer = null;
     let activeDebugController = null;
+    let activePixiApp = null;
     let bootStarted = false;
 
     const handleMessage = async (event) => {
@@ -115,9 +116,10 @@ function initEmbedBridge(defaultLanguage) {
                     initialTrackIndex: typeof msg.initialTrackIndex === 'number' ? msg.initialTrackIndex : 0,
                     masterVolume: typeof msg.masterVolume === 'number' ? msg.masterVolume : 0.4,
                     postToParent,
-                    onPlayerReady: (player, debugController) => {
+                    onPlayerReady: (player, debugController, pixiApp) => {
                         activeAdvPlayer = player;
                         activeDebugController = debugController || null;
+                        activePixiApp = pixiApp || null;
                     },
                 });
             } catch (err) {
@@ -138,6 +140,13 @@ function initEmbedBridge(defaultLanguage) {
             activeAdvPlayer.applyControlPreset(msg.preset);
         } else if (msg.type === 'sczh:volume' && typeof msg.master === 'number') {
             activeAdvPlayer.setMasterVolume(msg.master);
+        } else if (msg.type === 'sczh:quality' && typeof msg.quality === 'string') {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('quality', msg.quality);
+                window.history.replaceState(null, '', url.toString());
+            } catch (_) {}
+            if (activePixiApp) resizeCanvas(activePixiApp);
         } else if (msg.type === 'sczh:debug' && typeof msg.action === 'string') {
             if (msg.action === 'replayVoice') {
                 activeAdvPlayer.replayCurrentVoice();
@@ -173,9 +182,13 @@ async function startEmbeddedScenarioPlayer(opts) {
     gsap.registerPlugin(PixiPlugin);
     PixiPlugin.registerPIXI(PIXI);
 
-    const app = new PIXI.Application({
-        width: 1136, height: 640, backgroundColor: 0x080a14,
-    });
+    const appOpts = (typeof ScenarioRenderQuality !== 'undefined')
+        ? Object.assign({}, ScenarioRenderQuality.applicationOptions(window), { backgroundColor: 0x080a14 })
+        : { width: 1136, height: 640, backgroundColor: 0x080a14 };
+    if (typeof ScenarioRenderQuality !== 'undefined') {
+        ScenarioRenderQuality.configurePixi(PIXI, appOpts.resolution, appOpts.textResolution);
+    }
+    const app = new PIXI.Application(appOpts);
     app.view.id = 'ShinyColors';
     document.body.appendChild(app.view);
     resizeCanvas(app);
@@ -279,7 +292,7 @@ async function startEmbeddedScenarioPlayer(opts) {
         const debugController = new DebugController(advPlayer, app, (state) => {
             postToParent({ type: 'sczh:debugState', state });
         });
-        onPlayerReady(advPlayer, debugController);
+        onPlayerReady(advPlayer, debugController, app);
 
         advPlayer.on('track', ({ trackIndex, track }) => {
             postToParent({
@@ -1002,8 +1015,12 @@ function buildEndOverlay(app) {
     return overlay;
 }
 
-// Canvas resizing
+// Canvas resizing (adaptive high-DPI via RenderQuality when available)
 function resizeCanvas(app) {
+    if (typeof ScenarioRenderQuality !== 'undefined') {
+        ScenarioRenderQuality.resizeApplication(app, window);
+        return;
+    }
     const w = document.documentElement.clientWidth;
     const h = document.documentElement.clientHeight;
     const ratio = Math.min(w / 1136, h / 640);

@@ -8,15 +8,27 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.6.4';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.7.0';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-13',
+    title: '重磅更新：演出播放器高画质/稳定性大升级 + 无 OBS 离线直出 MP4 & ASS 字幕',
+    badge: 'NEW',
+    summary:
+      '吸收 ShinyScenarioViewer r23c 的画质与兼容性修复，并内置零外挂 WebCodecs 虚拟时钟离线渲染引擎：无需安装 OBS 或 FFmpeg，即可在 Web 与桌面端直接导出 1080p60 MP4 成片与 Aegisub .ass 精准时间轴字幕！',
+    highlights: [
+      '🎬 无 OBS 后台直出 MP4：基于虚拟时钟逐帧渲染 + 48kHz 离线混音 + WebCodecs H.264/AAC 封装，支持 1080p60 / 1080p30 / 720p30 与「纯净无框画面（配合外挂 ASS 二创压制）」。',
+      '📝 极速精准 ASS 字幕：支持中文译文 / 中日双语 / 空白时间轴三种模式，内置 28 位偶像官方应援色自动分色，且支持跳过视频编码数秒直出 .ass 文件。',
+      '✨ 演出播放器大升级：集成自适应高 DPI 清晰度渲染（流畅 / 均衡 / 高清三档切换）、立绘淡出顺序修复、高分屏选项点击与数字键 1-5 支持、以及音频与 S 卡静态图回退修复。',
+    ],
+  },
+  {
     version: '1.6.4',
     date: '2026-12-13',
     title: '新增独立「耳语语音」分类栏 & 默认隐藏无剧情占位卡开关',
-    badge: 'NEW',
     summary:
       '工作台主列表现已单开「耳语语音」专属分类栏，自动汇总自有 R2 网关已入库的全部耳语 S 卡；同时新增默认勾选的「隐藏无剧情卡」筛选项，让常规剧情浏览更清爽聚焦。',
     highlights: [

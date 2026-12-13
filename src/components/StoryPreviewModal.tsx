@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Ruler,
   SkipForward,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -82,6 +83,7 @@ import type {
 import { LineEditor } from './preview/LineEditor';
 import { TranscriptSidebar, type LineFilter } from './preview/TranscriptSidebar';
 import { ScenarioPlayerFrame } from './ScenarioPlayerFrame';
+import { VideoExportModal } from './VideoExportModal';
 
 export interface StoryPreviewLaunchPayload {
   title: string;
@@ -203,6 +205,7 @@ export function StoryPreviewModal({
     bySeq: StoryVisualCue[];
   } | null>(null);
   const [bgFailed, setBgFailed] = useState(false);
+  const [videoExportOpen, setVideoExportOpen] = useState(false);
   const [useSceneBg, setUseSceneBg] = useState(true);
   const [showRuler, setShowRuler] = useState(true);
   const [displayMode, setDisplayMode] = useState<DisplayMode>('zh');
@@ -960,6 +963,21 @@ export function StoryPreviewModal({
               </div>
             )}
 
+            {editorDoc && editorDoc.lines.length > 0 && resolvedInfoPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoPlaying(false);
+                  setVideoExportOpen(true);
+                }}
+                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/45 px-3 py-1.5 text-xs font-semibold text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
+                title="无 OBS 后台离线直出 1080p MP4 视频与 Aegisub .ass 字幕"
+              >
+                <Video className="h-3.5 w-3.5" />
+                直出 MP4 / ASS
+              </button>
+            )}
+
             {editorDoc && editorDoc.lines.length > 0 && (
               <button
                 type="button"
@@ -1155,6 +1173,10 @@ export function StoryPreviewModal({
                       onFallbackToQuick={(reason) => {
                         setStageMode('quick');
                         if (reason) onToast(reason);
+                      }}
+                      onOpenVideoExport={() => {
+                        setAutoPlaying(false);
+                        setVideoExportOpen(true);
                       }}
                     />
                   ) : (
@@ -1601,6 +1623,21 @@ export function StoryPreviewModal({
           />
         </div>
       </div>
+
+      <VideoExportModal
+        open={videoExportOpen}
+        infoPath={resolvedInfoPath}
+        title={payload.title}
+        fileStem={
+          resolvedCatalogStory
+            ? `${resolvedCatalogStory.storyId}_${resolvedCatalogStory.title}`
+            : payload.title
+        }
+        lines={editorDoc?.lines ?? []}
+        settings={settings}
+        onClose={() => setVideoExportOpen(false)}
+        onToast={onToast}
+      />
     </div>
   );
 }

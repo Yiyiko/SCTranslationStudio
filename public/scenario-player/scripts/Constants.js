@@ -107,6 +107,7 @@ const UI_COMMON_PARTS_URL = `${DOWNLOADS_PATH}/images/ui/start_and_common/parts.
 const UI_COMMON_ATLAS_URL = `${DOWNLOADS_PATH}/images/ui/common/parts.json`;
 
 // Common UI tap SE (same file EventViewer uses)
+const UI_INTERACTION_VOLUME = 0.35;
 const UI_TAP_SE_URL = `${ASSET_PATH}/sounds/se/003.m4a`;
 const UI_TAP_SE_KEY = 'uiTapSe';
 const UI_CANCEL_SE_URL = `${ASSET_PATH}/sounds/se/004.m4a`;
