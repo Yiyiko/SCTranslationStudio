@@ -541,18 +541,24 @@ export function StoryPreviewModal({
       } else if (e.key === 'ArrowRight' || e.key === ' ') {
         e.preventDefault();
         setAutoPlaying(false);
-        setCurrentIndex((prev) =>
-          parsed ? Math.min(parsed.lines.length - 1, prev + 1) : prev,
-        );
+        setCurrentIndex((prev) => {
+          const next = parsed ? Math.min(parsed.lines.length - 1, prev + 1) : prev;
+          if (stageMode === 'performance' && next !== prev) requestStageSeek(next);
+          return next;
+        });
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setAutoPlaying(false);
-        setCurrentIndex((prev) => Math.max(0, prev - 1));
+        setCurrentIndex((prev) => {
+          const next = Math.max(0, prev - 1);
+          if (stageMode === 'performance' && next !== prev) requestStageSeek(next);
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, parsed, handleRequestClose]);
+  }, [open, parsed, handleRequestClose, stageMode, requestStageSeek]);
 
   // Keep active row scrolled into view in the sidebar
   useEffect(() => {
@@ -1442,6 +1448,7 @@ export function StoryPreviewModal({
                     customGlossary={customGlossary}
                     onAddCustomGlossary={handleAddCustomGlossary}
                     onRemoveCustomGlossary={handleRemoveCustomGlossary}
+                    autoFocusOnLineChange={stageMode !== 'performance'}
                   />
                 )}
 

@@ -69,7 +69,10 @@ fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
     }
     let mut out = PathBuf::new();
     for seg in raw.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." || seg.contains(':') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == "." || seg == ".." || seg.contains(':') {
             return None;
         }
         out.push(seg);
@@ -245,7 +248,10 @@ fn handle_request(
         {
             resp.add_header(h);
         }
-        if let Ok(h) = Header::from_bytes(&b"Access-Control-Allow-Headers"[..], &b"Range"[..]) {
+        if let Ok(h) = Header::from_bytes(
+            &b"Access-Control-Allow-Headers"[..],
+            &b"Range, Cache-Control, Accept"[..],
+        ) {
             resp.add_header(h);
         }
         let _ = req.respond(resp);
@@ -265,7 +271,16 @@ fn handle_request(
         .map(|h| h.value.as_str().to_string());
 
     let url_path = req.url().split('?').next().unwrap_or("");
-    let (bucket, raw_rel, upstream_base) = {
+    if url_path == "/health" {
+        let mut resp = Response::from_string("ok").with_status_code(200);
+        for h in cors_headers("text/plain; charset=utf-8") {
+            resp.add_header(h);
+        }
+        let _ = req.respond(resp);
+        return;
+    }
+
+    let (bucket, raw_rel, upstream_base, fallback_base) = {
         let cfg = match upstream.read() {
             Ok(g) => g,
             Err(_) => {
@@ -274,9 +289,19 @@ fn handle_request(
             }
         };
         if let Some(rest) = url_path.strip_prefix("/asset/") {
-            ("asset", rest.to_string(), cfg.asset_base.clone())
+            let fb = if cfg.json_base != cfg.asset_base {
+                Some(cfg.json_base.clone())
+            } else {
+                None
+            };
+            ("asset", rest.to_string(), cfg.asset_base.clone(), fb)
         } else if let Some(rest) = url_path.strip_prefix("/json/") {
-            ("json", rest.to_string(), cfg.json_base.clone())
+            let fb = if cfg.asset_base != cfg.json_base {
+                Some(cfg.asset_base.clone())
+            } else {
+                None
+            };
+            ("json", rest.to_string(), cfg.json_base.clone(), fb)
         } else {
             respond_error(req, 404, "Not Found");
             return;
@@ -291,6 +316,15 @@ fn handle_request(
         }
     };
 
+    let normalized_rel = rel_path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => s.to_str(),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+
     let origin_hash = fnv1a_hex(&upstream_base);
     let local_file = cache_dir.join(bucket).join(&origin_hash).join(&rel_path);
     let content_type = guess_content_type(&rel_path);
@@ -304,33 +338,51 @@ fn handle_request(
     }
 
     misses.fetch_add(1, Ordering::Relaxed);
-    let remote_url = format!("{}/{}", upstream_base, raw_rel);
-    match client.get(&remote_url).send() {
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            if status != 200 {
-                respond_error(req, status, "Upstream error");
-                return;
-            }
-            let upstream_ct = resp
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_string());
-            match resp.bytes() {
-                Ok(b) => {
-                    let data = b.to_vec();
-                    if !data.is_empty() && data.len() <= MAX_CACHEABLE_BYTES {
-                        write_file_atomic(&local_file, &data);
-                    }
-                    let ct = upstream_ct.as_deref().unwrap_or(content_type);
-                    respond_bytes(req, data, ct, is_head, range_header);
+    let mut candidates = vec![upstream_base];
+    if let Some(fb) = fallback_base {
+        candidates.push(fb);
+    }
+
+    let mut last_status: u16 = 502;
+    let mut last_msg: &str = "Upstream request failed";
+    for base in candidates {
+        let remote_url = format!("{}/{}", base, normalized_rel);
+        match client.get(&remote_url).send() {
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                if status != 200 {
+                    last_status = status;
+                    last_msg = "Upstream error";
+                    continue;
                 }
-                Err(_) => respond_error(req, 502, "Failed reading upstream body"),
+                let upstream_ct = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string());
+                match resp.bytes() {
+                    Ok(b) => {
+                        let data = b.to_vec();
+                        if !data.is_empty() && data.len() <= MAX_CACHEABLE_BYTES {
+                            write_file_atomic(&local_file, &data);
+                        }
+                        let ct = upstream_ct.as_deref().unwrap_or(content_type);
+                        respond_bytes(req, data, ct, is_head, range_header);
+                        return;
+                    }
+                    Err(_) => {
+                        last_status = 502;
+                        last_msg = "Failed reading upstream body";
+                    }
+                }
+            }
+            Err(_) => {
+                last_status = 502;
+                last_msg = "Upstream request failed";
             }
         }
-        Err(_) => respond_error(req, 502, "Upstream request failed"),
     }
+    respond_error(req, last_status, last_msg);
 }
 
 fn resolve_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -409,6 +461,7 @@ pub fn ensure_asset_cache_proxy(
 
     let client = Arc::new(
         Client::builder()
+            .user_agent("SCTranslationStudio/1.6.1")
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| format!("Failed to build HTTP client: {}", e))?,

@@ -11,7 +11,6 @@
     "fs:allow-write-text-file",
     "opener:default",
     "process:default",
-    "updater:default",
     {
       "identifier": "http:default",
       "allow": [
@@ -20,7 +19,9 @@
         { "url": "https://raw.githubusercontent.com/**" },
         { "url": "https://yiyiko.github.io/**" },
         { "url": "https://cdn.jsdelivr.net/**" },
-        { "url": "https://shinycolors.idolmaster-official.jp/**" }
+        { "url": "https://shinycolors.idolmaster-official.jp/**" },
+        { "url": "https://service.sc-viewer.top/**" },
+        { "url": "https://api.shinycolors.moe/**" }
       ]
     }
   ]

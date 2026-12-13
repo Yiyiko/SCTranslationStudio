@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.6.1';
 export const STUDIO_REPO = 'Yiyiko/SCTranslationStudio';
 
 export interface AppUpdateInfo {
@@ -21,40 +21,7 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function checkAppBinaryUpdate(): Promise<AppUpdateInfo> {
-  // 1. Try native Tauri v2 signed updater first when running inside desktop binary
-  try {
-    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
-      const { check } = await import('@tauri-apps/plugin-updater');
-      const { relaunch } = await import('@tauri-apps/plugin-process');
-      const update = await check();
-      if (update) {
-        return {
-          hasUpdate: true,
-          currentVersion: APP_VERSION,
-          latestVersion: update.version,
-          releaseNotes: update.body || '发现新版 SC Translation Studio，建议立即更新以获取最新功能与修复。',
-          downloadUrl: `https://github.com/${STUDIO_REPO}/releases/latest`,
-          canInstallInApp: true,
-          installFn: async () => {
-            await update.downloadAndInstall();
-            await relaunch();
-          },
-        };
-      }
-      return {
-        hasUpdate: false,
-        currentVersion: APP_VERSION,
-        latestVersion: APP_VERSION,
-        releaseNotes: '',
-        downloadUrl: `https://github.com/${STUDIO_REPO}/releases/latest`,
-        canInstallInApp: false,
-      };
-    }
-  } catch {
-    // Fall back to GitHub Releases API check
-  }
-
-  // 2. Fallback: GitHub Releases latest tag check (works both in Web Preview & unsigned dev builds)
+  // Check GitHub Releases latest tag (works reliably in both Web Preview and unsigned Windows desktop builds)
   try {
     const resp = await fetch(`https://api.github.com/repos/${STUDIO_REPO}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' },

@@ -52,6 +52,7 @@ interface LineEditorProps {
   customGlossary: readonly CustomGlossaryRule[];
   onAddCustomGlossary: (wrong: string, suggested: string) => void;
   onRemoveCustomGlossary: (id: string) => void;
+  autoFocusOnLineChange?: boolean;
 }
 
 export function LineEditor({
@@ -82,6 +83,7 @@ export function LineEditor({
   customGlossary,
   onAddCustomGlossary,
   onRemoveCustomGlossary,
+  autoFocusOnLineChange = true,
 }: LineEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const translatorInputRef = useRef<HTMLInputElement | null>(null);
@@ -91,10 +93,11 @@ export function LineEditor({
 
   // When switching lines while user is editing, keep focus smoothly in textarea
   useEffect(() => {
+    if (!autoFocusOnLineChange) return;
     const active = document.activeElement;
     if (active === translatorInputRef.current) return;
     textareaRef.current?.focus();
-  }, [line.index]);
+  }, [line.index, autoFocusOnLineChange]);
 
   const translatorTrimmed = translator.trim();
   const translatorIsAi = Boolean(translatorTrimmed) && isPureAiTranslator(translatorTrimmed);

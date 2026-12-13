@@ -96,8 +96,8 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
-      <div className="ag-glass-strong w-full max-w-lg overflow-hidden rounded-3xl">
-        <div className="flex items-center justify-between border-b border-slate-200/60 px-6 py-4 dark:border-white/10">
+      <div className="ag-glass-strong flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200/60 px-6 py-4 dark:border-white/10">
           <div className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-sky-500" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -112,7 +112,8 @@ export function SettingsModal({
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-4 p-6">
+        <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {/* Theme Mode Picker */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -341,8 +342,9 @@ export function SettingsModal({
             </a>
             （AGPL-3.0-only，补丁源码位于本仓库 <code className="font-mono">public/scenario-player/</code>）。如使用录屏投稿，请按原作者说明注明播放器来源。
           </p>
+          </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200/60 px-6 py-3.5 dark:border-white/10">
             <button
               type="button"
               onClick={onClose}

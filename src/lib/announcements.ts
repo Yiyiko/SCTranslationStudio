@@ -8,15 +8,28 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.6.0';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.6.1';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.6.1',
+    date: '2026-12-13',
+    title: '桌面端启动崩溃热修：移除未签名 Updater 初始化、支持系统代理缓存 & 设置窗滚动修复',
+    badge: 'NEW',
+    summary:
+      '紧急修复 Windows Tauri 桌面端因注册未配置签名的 updater 插件导致的启动即崩溃问题，同时补齐桌面本地缓存代理对 Windows 系统代理的兼容、修复设置窗口底部裁切并优化演出模式快捷键联动。',
+    highlights: [
+      '🛠️ 修复桌面端启动崩溃：移除 src-tauri/src/lib.rs 中缺少 pubkey 配置会触发 panic 的 tauri-plugin-updater 注册，版本检查统一走稳定免签名的 GitHub Releases API。',
+      '🌐 本地缓存代理兼容系统代理：Rust 端 reqwest 开启 system-proxy 并补齐 User-Agent、双斜杠路径容错与上游 404 跨源回退，开系统代理环境也能稳定缓存演出素材。',
+      '📐 修复设置弹窗底部裁切：为设置弹窗增加内部滚动区与固定底部操作栏，640px–840px 桌面窗口下也能顺畅点击「保存设置」。',
+      '⌨️ 优化演出/编辑联动：完整演出模式下支持键盘 ←/→/Space 同步跳转，消除桌面端首次加载的重复 JSON 请求，且自动播放切句不再抢占编辑器焦点。',
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-13',
     title: '协作与录屏大升级：单话认领防撞车、演出录屏工具条、术语校对提示 & 桌面端本地缓存',
-    badge: 'NEW',
     summary:
       '本版本面向译者多人协作、视频组录屏与高频校对场景全面升级：新增云端单话认领与防撞车提醒、演出模式一键录屏/重播语音工具条、内置 283 术语与角色语癖校对提示，以及桌面端本地磁盘素材缓存。',
     highlights: [

@@ -159,6 +159,7 @@ export function ScenarioPlayerFrame({
 
   // Step 1: Fetch official raw scenario JSON and merge with current CSV lines whenever session changes
   useEffect(() => {
+    if (!resolvedAssetBase) return;
     let alive = true;
     setStage('fetching_json');
     setProgress(0);
@@ -194,7 +195,7 @@ export function ScenarioPlayerFrame({
     return () => {
       alive = false;
     };
-  }, [infoPath, settings, frameKey]);
+  }, [infoPath, settings, frameKey, resolvedAssetBase]);
 
   // Step 2: Listen for iframe bridge events
   useEffect(() => {

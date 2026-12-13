@@ -1,6 +1,6 @@
 [package]
 name = "sc-translation-studio"
-version = "1.6.0"
+version = "1.6.1"
 description = "SC Translation Studio — 闪耀色彩汉化可视化检索、原文导出与 GitHub 留名投稿工作台"
 authors = ["Yiyiko"]
 edition = "2021"
@@ -22,7 +22,4 @@ tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tiny_http = "0.12"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
-
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "system-proxy"] }
