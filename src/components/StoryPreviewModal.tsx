@@ -521,6 +521,8 @@ export function StoryPreviewModal({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'Escape') {
+        // When performance player is in native fullscreen, let Esc exit fullscreen instead of closing preview
+        if (document.fullscreenElement) return;
         e.preventDefault();
         handleRequestClose();
       } else if (e.key === 'ArrowRight' || e.key === ' ') {

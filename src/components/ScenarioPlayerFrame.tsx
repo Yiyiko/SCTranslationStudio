@@ -5,6 +5,8 @@ import {
   ExternalLink,
   FastForward,
   Loader2,
+  Maximize2,
+  Minimize2,
   Play,
   RotateCcw,
   Volume2,
@@ -49,6 +51,7 @@ export function ScenarioPlayerFrame({
   onTrackLineChange,
   onFallbackToQuick,
 }: ScenarioPlayerFrameProps) {
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const linesSnapshotRef = useRef<readonly MergeableTranslationLine[]>(lines);
   linesSnapshotRef.current = lines;
@@ -58,6 +61,7 @@ export function ScenarioPlayerFrame({
   onTrackChangeRef.current = onTrackLineChange;
 
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [stage, setStage] = useState<FrameStage>('fetching_json');
   const [progress, setProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
@@ -176,6 +180,45 @@ export function ScenarioPlayerFrame({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  // Track native Fullscreen state cleanly
+  useEffect(() => {
+    const syncFs = () => {
+      const fsEl =
+        document.fullscreenElement ??
+        (document as Document & { webkitFullscreenElement?: Element | null })
+          .webkitFullscreenElement ??
+        null;
+      setIsFullscreen(Boolean(fsEl && stageBoxRef.current && fsEl === stageBoxRef.current));
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    const box = stageBoxRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+      } else if (box) {
+        if (box.requestFullscreen) await box.requestFullscreen();
+        else if (box.webkitRequestFullscreen) await box.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial
+    }
+  };
+
   // Step 3: Once BOTH raw scenario JSON is merged AND iframe signaled ready, push `sczh:load`
   useEffect(() => {
     if (!merged || !iframeReady || loadSent) return;
@@ -254,16 +297,37 @@ export function ScenarioPlayerFrame({
 
   return (
     <div className="space-y-2">
-      {/* 16:9 Live Pixi + Spine iframe Stage */}
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-[#080a14] shadow-2xl ring-1 ring-black/20 dark:ring-white/15">
+      {/* 16:9 Live Pixi + Spine iframe Stage (supports true native Fullscreen) */}
+      <div
+        ref={stageBoxRef}
+        className={`relative w-full overflow-hidden bg-[#080a14] ${
+          isFullscreen
+            ? 'h-screen w-screen rounded-none'
+            : 'aspect-video rounded-2xl shadow-2xl ring-1 ring-black/20 dark:ring-white/15'
+        }`}
+      >
         <iframe
           key={frameKey}
           ref={iframeRef}
           src={iframeSrc}
           title="ShinyScenarioViewer 完整演出播放器"
-          allow="autoplay"
+          allow="autoplay; fullscreen"
+          allowFullScreen
           className="h-full w-full border-0"
         />
+
+        {/* Subtle auto-dimmed exit-fullscreen button while in fullscreen */}
+        {isFullscreen && (
+          <button
+            type="button"
+            onClick={() => void handleToggleFullscreen()}
+            className="absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-xl bg-black/65 px-3 py-1.5 text-xs font-semibold text-white opacity-25 backdrop-blur-md transition hover:opacity-100"
+            title="退出全屏播放 (Esc)"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            退出全屏
+          </button>
+        )}
 
         {/* Loading overlay while fetching JSON or streaming Spine/audio assets */}
         {(stage === 'fetching_json' || stage === 'loading_assets') && (
@@ -362,6 +426,19 @@ export function ScenarioPlayerFrame({
           >
             <RotateCcw className="h-3 w-3" />
             重播
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleToggleFullscreen()}
+            className="ag-glass-pill inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold text-sky-700 hover:bg-sky-500/15 dark:text-sky-300"
+            title={isFullscreen ? '退出全屏播放' : '全屏播放完整演出（支持 Esc 退出）'}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3 w-3" />
+            ) : (
+              <Maximize2 className="h-3 w-3" />
+            )}
+            {isFullscreen ? '退出全屏' : '全屏'}
           </button>
         </div>
 

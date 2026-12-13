@@ -153,20 +153,36 @@ export function parseStoryCsvForPreview(csvText: string, fileLabel = 'preview.cs
   };
 }
 
+const BUILTIN_EXTRA_SPEAKERS: readonly CharacterDef[] = [
+  {
+    id: 'shacho',
+    gameCode: '92',
+    unitId: 'other',
+    nameJp: '天井努',
+    nameZh: '天井努（社长）',
+    aliases: ['社長', '社长', '天井社長', '天井社长', '天井'],
+    color: '#64748B',
+    order: 30,
+    portraitFile: 'idol_92_shacho.webp',
+  },
+];
+
 export function resolveSpeakerCharacter(
   speaker: string,
   characters: readonly CharacterDef[],
 ): CharacterDef | null {
   const clean = speaker.trim().replace(/\s+/g, '');
   if (!clean) return null;
-  for (const ch of characters) {
-    if (
-      ch.nameJp === clean ||
-      ch.nameZh === clean ||
-      ch.id === clean.toLowerCase() ||
-      ch.aliases.some((a) => a === clean)
-    ) {
-      return ch;
+  for (const list of [characters, BUILTIN_EXTRA_SPEAKERS]) {
+    for (const ch of list) {
+      if (
+        ch.nameJp === clean ||
+        ch.nameZh === clean ||
+        ch.id === clean.toLowerCase() ||
+        ch.aliases.some((a) => a === clean)
+      ) {
+        return ch;
+      }
     }
   }
   return null;
