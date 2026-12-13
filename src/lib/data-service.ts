@@ -27,8 +27,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'https://raw.githubusercontent.com/Yiyiko/SCTranslationData-zh/gh-pages',
   ],
   customMirrorUrl: '',
-  cardArtBaseUrl: 'https://service.sc-viewer.top/convert/cache',
-  performanceAssetBaseUrl: 'https://service.sc-viewer.top/custom',
+  cardArtBaseUrl: 'https://assets.283-studio.org/assets',
+  performanceAssetBaseUrl: 'https://assets.283-studio.org/assets',
   defaultPreviewMode: 'quick',
   enableDesktopAssetCache: true,
   githubOAuthClientId: '',
@@ -37,11 +37,23 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useUnitAurora: true,
 };
 
+const LEGACY_CARD_ART_BASE = 'https://service.sc-viewer.top/convert/cache';
+const LEGACY_PERF_ASSET_BASE = 'https://service.sc-viewer.top/custom';
+
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem('sczh-studio-settings');
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppSettings>) };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const merged: AppSettings = { ...DEFAULT_SETTINGS, ...parsed };
+    // Auto-migrate legacy sc-viewer defaults to our self-hosted Cloudflare R2 gateway
+    if (merged.cardArtBaseUrl.trim().replace(/\/+$/, '') === LEGACY_CARD_ART_BASE) {
+      merged.cardArtBaseUrl = DEFAULT_SETTINGS.cardArtBaseUrl;
+    }
+    if (merged.performanceAssetBaseUrl.trim().replace(/\/+$/, '') === LEGACY_PERF_ASSET_BASE) {
+      merged.performanceAssetBaseUrl = DEFAULT_SETTINGS.performanceAssetBaseUrl;
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -398,6 +410,9 @@ export async function fetchRawScenarioJson(
   if (cached) return cached;
 
   const bases = primaryBase === perfBase ? [primaryBase] : [primaryBase, perfBase];
+  if (!bases.includes(LEGACY_CARD_ART_BASE)) {
+    bases.push(LEGACY_CARD_ART_BASE);
+  }
   if (isTauriRuntime() && settings.enableDesktopAssetCache) {
     const proxy = await ensureDesktopAssetCacheProxy(perfBase, primaryBase);
     if (proxy?.localJsonBaseUrl) {

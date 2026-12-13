@@ -8,15 +8,27 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.6.1';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.6.2';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.6.2',
+    date: '2026-12-13',
+    title: '全面切换自有高速资源网关（assets.283-studio.org · Cloudflare R2）',
+    badge: 'NEW',
+    summary:
+      '工作台卡图源、演出素材源与每日新卡同步现已全面切换至自有 Cloudflare R2 资源网关（assets.283-studio.org），支持官服直采新卡图与剧情 JSON、自动归档与全球 CDN 加速，彻底告别第三方依赖。',
+    highlights: [
+      '🚀 默认素材与卡图源升级至 https://assets.283-studio.org/assets，老版本已保存的旧默认配置将自动平滑迁移，自定义源设置保持不受影响。',
+      '📦 支持 Range 音频/视频分段加速与桌面端本地缓存无缝协同，演出模式加载更稳更快。',
+      '🔗 同步配套 ShinyColors-zh 官服直采与 R2 批量同步工具，新卡与剧情可自主第一时间拉取入库。',
+    ],
+  },
+  {
     version: '1.6.1',
     date: '2026-12-13',
     title: '桌面端启动崩溃热修：移除未签名 Updater 初始化、支持系统代理缓存 & 设置窗滚动修复',
-    badge: 'NEW',
     summary:
       '紧急修复 Windows Tauri 桌面端因注册未配置签名的 updater 插件导致的启动即崩溃问题，同时补齐桌面本地缓存代理对 Windows 系统代理的兼容、修复设置窗口底部裁切并优化演出模式快捷键联动。',
     highlights: [

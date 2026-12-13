@@ -174,7 +174,7 @@ export function SettingsModal({
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              高清卡图源基址（默认对接 sc-viewer.top 缓存库）
+              高清卡图源基址（默认对接自有网关 assets.283-studio.org）
             </label>
             <input
               type="text"
@@ -193,7 +193,7 @@ export function SettingsModal({
                 type="text"
                 value={draft.performanceAssetBaseUrl}
                 onChange={(e) => setDraft({ ...draft, performanceAssetBaseUrl: e.target.value })}
-                placeholder="https://service.sc-viewer.top/custom"
+                placeholder="https://assets.283-studio.org/assets"
                 className="ag-glass-input w-full rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
               />
             </div>

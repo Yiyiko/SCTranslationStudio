@@ -21,7 +21,8 @@
         { "url": "https://cdn.jsdelivr.net/**" },
         { "url": "https://shinycolors.idolmaster-official.jp/**" },
         { "url": "https://service.sc-viewer.top/**" },
-        { "url": "https://api.shinycolors.moe/**" }
+        { "url": "https://api.shinycolors.moe/**" },
+        { "url": "https://*.283-studio.org/**" }
       ]
     }
   ]
