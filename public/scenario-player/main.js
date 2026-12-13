@@ -12,17 +12,35 @@ const IDOL_COLORS = {
     '025': '#ffdbdb', '026': '#e9e3e1', '027': '#e0b5d3', '028': '#dcc571',
 };
 
-// Inject dynamic @font-face rules bound to ASSET_PATH so external assetBase mirrors work cleanly
-function injectDynamicFontFaces() {
-    if (document.getElementById('sczh-dynamic-fonts')) return;
+// Inject dynamic @font-face rules unified with ShinyColors-zh in-game WOFF2 fonts (yuanti + heiti)
+const SCZH_FONT_YUANTI_PRIMARY = 'https://yiyiko.github.io/ShinyColors-zh/data/font/yuanti.woff2';
+const SCZH_FONT_YUANTI_FALLBACK = 'https://cdn.jsdelivr.net/gh/Yiyiko/ShinyColors-zh@gh-pages/data/font/yuanti.woff2';
+const SCZH_FONT_HEITI_PRIMARY = 'https://yiyiko.github.io/ShinyColors-zh/data/font/heiti.woff2';
+const SCZH_FONT_HEITI_FALLBACK = 'https://cdn.jsdelivr.net/gh/Yiyiko/ShinyColors-zh@gh-pages/data/font/heiti.woff2';
+
+function injectDynamicFontFaces(language) {
+    const existing = document.getElementById('sczh-dynamic-fonts');
+    if (existing) existing.remove();
     const style = document.createElement('style');
     style.id = 'sczh-dynamic-fonts';
-    style.textContent = `
+    const isCn = language === 'cn';
+    // Match ShinyColors-zh src/hooks/font.ts exactly: dialogue & bold UI use yuanti.woff2, regular UI uses heiti.woff2
+    const yuantiSrc = `url('${SCZH_FONT_YUANTI_PRIMARY}') format('woff2'), url('${SCZH_FONT_YUANTI_FALLBACK}') format('woff2'), url('${ASSET_PATH}/fonts/yuanti.woff2') format('woff2')`;
+    const heitiSrc = `url('${SCZH_FONT_HEITI_PRIMARY}') format('woff2'), url('${SCZH_FONT_HEITI_FALLBACK}') format('woff2')`;
+    style.textContent = isCn
+        ? `
+@font-face { font-family: 'Yuanti'; font-display: swap; src: ${yuantiSrc}; }
+@font-face { font-family: 'HummingStd-E-1'; font-display: swap; src: ${yuantiSrc}; }
+@font-face { font-family: 'HummingStd-E-2'; font-display: swap; src: ${yuantiSrc}; }
+@font-face { font-family: 'UDKakugo'; font-weight: 400; font-display: swap; src: ${heitiSrc}, url('${ASSET_PATH}/fonts/primula-UDKakugo_SmallPr6-B-1.woff2') format('woff2'); }
+@font-face { font-family: 'UDKakugo'; font-weight: 700; font-display: swap; src: ${yuantiSrc}, url('${ASSET_PATH}/fonts/primula-UDKakugo_SmallPr6-B-1.woff2') format('woff2'); }
+`
+        : `
 @font-face { font-family: 'UDKakugo'; src: url('${ASSET_PATH}/fonts/primula-UDKakugo_SmallPr6-B-1.woff2') format('woff2'); font-weight: bold; }
 @font-face { font-family: 'UDKakugo'; src: url('${ASSET_PATH}/fonts/primula-UDKakugo_SmallPr6-B-2.woff2') format('woff2'); font-weight: bold; unicode-range: U+20000-2FA1F; }
 @font-face { font-family: 'HummingStd-E-1'; src: url('${ASSET_PATH}/fonts/primula-HummingStd-E-1.woff2') format('woff2'); }
 @font-face { font-family: 'HummingStd-E-2'; src: url('${ASSET_PATH}/fonts/primula-HummingStd-E-2.woff2') format('woff2'); }
-@font-face { font-family: 'Yuanti'; src: url('${ASSET_PATH}/fonts/yuanti.woff2') format('woff2'); }
+@font-face { font-family: 'Yuanti'; font-display: swap; src: ${yuantiSrc}; }
 `;
     document.head.appendChild(style);
 }
@@ -41,7 +59,6 @@ function ensureLoaderCorsMiddleware() {
 
 // Entry point
 async function init() {
-    injectDynamicFontFaces();
     ensureLoaderCorsMiddleware();
 
     const params  = new URLSearchParams(window.location.search);
@@ -49,6 +66,7 @@ async function init() {
     let eventType = params.get('eventType') || 'produce_events';
     let eventId   = params.get('eventId');
     const language = normalizeScenarioLanguage(params.get('language'));
+    injectDynamicFontFaces(isEmbed ? (language || 'cn') : language);
 
     if (isEmbed) {
         initEmbedBridge(language || 'cn');
@@ -137,6 +155,7 @@ async function startEmbeddedScenarioPlayer(opts) {
     } = opts;
 
     applyScenarioLanguage(language);
+    injectDynamicFontFaces(language);
     PIXI.utils.skipHello();
     gsap.registerPlugin(PixiPlugin);
     PixiPlugin.registerPIXI(PIXI);
@@ -275,6 +294,7 @@ async function startEmbeddedScenarioPlayer(opts) {
 // Scenario player
 async function startScenarioPlayer(eventType, eventId, language) {
     applyScenarioLanguage(language);
+    injectDynamicFontFaces(language);
     PIXI.utils.skipHello();
     gsap.registerPlugin(PixiPlugin);
     PixiPlugin.registerPIXI(PIXI);
@@ -454,21 +474,32 @@ function normalizeScenarioLanguage(value) {
 function applyScenarioLanguage(language) {
     if (language !== 'cn') return;
     USED_FONT.length = 0;
-    USED_FONT.push('Yuanti', 'HummingStd-E-1', 'HummingStd-E-2');
+    USED_FONT.push('Yuanti', 'UDKakugo', 'HummingStd-E-1', 'HummingStd-E-2');
+    USED_FONT_SPEAKER.length = 0;
+    USED_FONT_SPEAKER.push('Yuanti', 'UDKakugo', 'HummingStd-E-1', 'HummingStd-E-2');
 }
 
 function loadScenarioFonts(language) {
+    const withTimeout = (promise, ms) => Promise.race([
+        promise,
+        new Promise((resolve) => setTimeout(resolve, ms)),
+    ]);
     if (language === 'cn') {
-        return Promise.all([
-            new FontFaceObserver('Yuanti').load('中文テスト真乃約束', FONT_TIMEOUT),
-            new FontFaceObserver(USED_FONT_PRIMARY).load('あいう真乃約束', FONT_TIMEOUT),
-            new FontFaceObserver(USED_FONT_SECONDARY).load('あいう真乃約束', FONT_TIMEOUT),
-        ]);
+        const tasks = [];
+        if (document.fonts && typeof document.fonts.load === 'function') {
+            tasks.push(document.fonts.load('22px "Yuanti"', '原来如此您在打听大家想要的圣诞礼物啊真乃約束'));
+            tasks.push(document.fonts.load('24px "Yuanti"', 'はづきプロデューサー'));
+            tasks.push(document.fonts.load('400 22px "UDKakugo"', '中文テスト'));
+        }
+        tasks.push(
+            new FontFaceObserver('Yuanti').load('中文真乃約束', 12000).catch(() => null),
+        );
+        return withTimeout(Promise.allSettled(tasks), 12000);
     }
-    return Promise.all([
+    return withTimeout(Promise.allSettled([
         new FontFaceObserver(USED_FONT_PRIMARY).load('あいう真乃約束', FONT_TIMEOUT),
         new FontFaceObserver(USED_FONT_SECONDARY).load('あいう真乃約束', FONT_TIMEOUT),
-    ]);
+    ]), FONT_TIMEOUT);
 }
 
 function applyTrackLanguage(rawTracks, language) {

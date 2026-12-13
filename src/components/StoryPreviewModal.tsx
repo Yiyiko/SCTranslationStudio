@@ -1175,7 +1175,7 @@ export function StoryPreviewModal({
                         <div className="mb-2 rounded-full bg-black/55 px-3 py-0.5 text-[11px] font-semibold text-sky-300 backdrop-blur">
                           选项分支（建议单行 ≤ 12 字）
                         </div>
-                        <div className="relative w-full max-w-md rounded-2xl border-2 border-sky-300/80 bg-white/95 px-6 py-4 text-center text-base font-bold text-slate-900 shadow-2xl">
+                        <div className="sczh-game-font relative w-full max-w-md rounded-2xl border-2 border-sky-300/80 bg-white/95 px-6 py-4 text-center text-base font-bold text-slate-900 shadow-2xl">
                           {primaryLines.map((l, idx) => (
                             <div key={idx} className="leading-snug">
                               {l || '（空白选项）'}
@@ -1215,7 +1215,7 @@ export function StoryPreviewModal({
                             )}
                             {currentLine?.speaker && (
                               <div
-                                className="inline-flex items-center gap-2 rounded-t-xl rounded-br-xl bg-slate-900/85 px-3.5 py-1 text-xs font-bold tracking-wide text-white shadow-lg backdrop-blur-md sm:text-sm"
+                                className="sczh-game-font inline-flex items-center gap-2 rounded-t-xl rounded-br-xl bg-slate-900/85 px-3.5 py-1 text-xs font-bold tracking-wide text-white shadow-lg backdrop-blur-md sm:text-sm"
                                 style={{ borderLeft: `4px solid ${accentColor}` }}
                               >
                                 <span>{currentLine.speaker}</span>
@@ -1258,7 +1258,7 @@ export function StoryPreviewModal({
                             </div>
                           )}
 
-                          <div className="relative min-h-[4.6rem] space-y-0.5 text-[15px] font-medium leading-[1.55] tracking-normal sm:text-[17px]">
+                          <div className="sczh-game-font relative min-h-[4.6rem] space-y-0.5 text-[15px] font-medium leading-[1.55] tracking-normal sm:text-[17px]">
                             {primaryLines.map((line, i) => {
                               const w = currentLine?.lineWidths[i] ?? 0;
                               const lineColor =

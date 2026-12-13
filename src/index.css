@@ -1,6 +1,19 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Unified rounded WOFF2 game font (identical to ShinyColors-zh in-game dialogue font) */
+@font-face {
+  font-family: "SCZH-Yuanti";
+  font-display: swap;
+  src:
+    url("https://yiyiko.github.io/ShinyColors-zh/data/font/yuanti.woff2") format("woff2"),
+    url("https://cdn.jsdelivr.net/gh/Yiyiko/ShinyColors-zh@gh-pages/data/font/yuanti.woff2") format("woff2");
+}
+
+.sczh-game-font {
+  font-family: "SCZH-Yuanti", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif;
+}
+
 :root {
   --system-accent: AccentColor;
   --aurora-accent: #0ea5e9;
