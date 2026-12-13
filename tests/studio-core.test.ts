@@ -5,6 +5,7 @@ import {
   isCommitSynced,
   triggerPluginSync,
 } from '../src/lib/github-plugin-sync';
+import { buildDeleteTreeItem, canRetractStory } from '../src/lib/github-submit';
 import { lintStoryCsv, stageSubmissionFile } from '../src/lib/lint-core';
 import { parseStoryCsvForPreview } from '../src/lib/story-preview';
 import { importTxtIntoCsv, normalizeImportedLine } from '../src/lib/txt-import';
@@ -365,5 +366,40 @@ describe('SCTranslationStudio lint & staging engine', () => {
     expect(preview.stats.missingCount).toBe(1);
     expect(preview.stats.hardOverflowCount).toBe(1);
     expect(preview.stats.tooManyLinesCount).toBe(1);
+  });
+
+  it('restricts story retraction strictly to solo owner or admin and builds Git Tree delete item', () => {
+    const owned = mockStory({
+      status: 'human_full',
+      ownershipSource: 'human',
+      translator: '原译者',
+      ownerGithubId: 1001,
+      ownerGithubLogin: 'ownerA',
+      dataRelPath: 'data/story/x.csv',
+    });
+    const legacy = mockStory({
+      status: 'human_full',
+      ownershipSource: 'legacy',
+      translator: '老译者',
+      ownerGithubId: null,
+      ownerGithubLogin: null,
+      dataRelPath: 'data/story/legacy.csv',
+    });
+    const aiOnly = mockStory({ status: 'ai_only', dataRelPath: null });
+
+    expect(canRetractStory(owned, 1001, false)).toBe(true);
+    expect(canRetractStory(owned, 2002, false)).toBe(false);
+    expect(canRetractStory(owned, null, false)).toBe(false);
+    expect(canRetractStory(owned, 9999, true)).toBe(true);
+    expect(canRetractStory(legacy, 1001, false)).toBe(false);
+    expect(canRetractStory(legacy, 9999, true)).toBe(true);
+    expect(canRetractStory(aiOnly, 1001, true)).toBe(false);
+
+    expect(buildDeleteTreeItem('data/story/x.csv')).toEqual({
+      path: 'data/story/x.csv',
+      mode: '100644',
+      type: 'blob',
+      sha: null,
+    });
   });
 });

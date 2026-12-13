@@ -8,15 +8,27 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.4.0';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.4.1';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.4.1',
+    date: '2026-12-13',
+    title: '新增「译者本人撤回错传译文」入口 & 云端门禁安全护航',
+    badge: 'NEW',
+    summary:
+      '如果不小心传错了话数或测试译文，现在译者本人可以直接在卡片抽屉中一键撤回自己上传的译文并清除归属记录，无需手动操作 Git！',
+    highlights: [
+      '🗑️ 本人自助撤回错传译文：登录 GitHub 后，在你本人上传的单话卡片上会显示「撤回译文」按钮，二次确认后自动提交删除 PR 并刷新线上目录。',
+      '🛡️ 云端 Gatekeeper 硬核验：仅允许译者本人撤回自己独立上传的译文（以及仓库管理员维护删除）；严禁删除他人译文、历史译文或含联合署名的译文。',
+      '📡 游戏插件同步升级 v0.3.20：ShinyColors-zh 诊断面板「译者与数据工具」新增默认关闭的只读「新剧情雷达」，游戏开新卡池时可秒级发现未收录新剧情。',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-13',
     title: '预览器升级为「实时修改 & 逐句汉化」工作台 + 防覆盖他人译文保护',
-    badge: 'NEW',
     summary:
       '现在可以直接在 16:9 剧情预览器中边看画面边改译文，或直接打开未译模板逐句汉化；改完即可本地导出或按归属权限一键提交主库！',
     highlights: [

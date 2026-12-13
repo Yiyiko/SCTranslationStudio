@@ -1,4 +1,4 @@
-import type { AppSettings, AuthSession } from '../types/catalog';
+import type { AppSettings, AuthSession, CatalogStoryEntry } from '../types/catalog';
 import type { StagedSubmissionFile } from './lint-core';
 
 export interface SubmitProgressEvent {
@@ -51,6 +51,191 @@ function toBase64Utf8(str: string): string {
     binary += String.fromCharCode(bytes[i]);
   }
   return btoa(binary);
+}
+
+/**
+ * Pure check for whether the signed-in user can retract/delete an uploaded story translation.
+ * Regular translators may ONLY retract their own uploaded (`ownershipSource === 'human'`) stories;
+ * repository admins hold maintenance override permission.
+ */
+export function canRetractStory(
+  story: CatalogStoryEntry,
+  currentUserId: number | null,
+  isAdmin: boolean,
+): boolean {
+  if (!story.dataRelPath || currentUserId === null) return false;
+  if (isAdmin) return true;
+  return (
+    story.ownershipSource === 'human' &&
+    story.ownerGithubId !== null &&
+    story.ownerGithubId === currentUserId
+  );
+}
+
+export function buildDeleteTreeItem(repoPath: string): {
+  path: string;
+  mode: '100644';
+  type: 'blob';
+  sha: null;
+} {
+  return {
+    path: repoPath,
+    mode: '100644',
+    type: 'blob',
+    sha: null,
+  };
+}
+
+async function prepareTargetRepoContext(params: {
+  session: AuthSession;
+  settings: AppSettings;
+  onProgress?: (ev: SubmitProgressEvent) => void;
+}): Promise<{
+  upstreamOwner: string;
+  upstreamRepo: string;
+  targetOwner: string;
+  targetRepo: string;
+  isOwner: boolean;
+  commitParentSha: string;
+  parentTreeSha: string;
+}> {
+  const { session, settings, onProgress } = params;
+  const upstreamOwner = settings.dataRepoOwner;
+  const upstreamRepo = settings.dataRepoName;
+  const userLogin = session.user.login;
+  const token = session.token;
+  const isOwner = userLogin.toLowerCase() === upstreamOwner.toLowerCase();
+
+  let targetOwner = upstreamOwner;
+  const targetRepo = upstreamRepo;
+
+  if (!isOwner) {
+    onProgress?.({ step: 'fork', message: `正在检查或创建 ${userLogin}/${upstreamRepo} 个人 Fork...` });
+    targetOwner = userLogin;
+    let forkExists = false;
+    try {
+      await ghApi(`/repos/${userLogin}/${upstreamRepo}`, token);
+      forkExists = true;
+    } catch {
+      forkExists = false;
+    }
+
+    if (!forkExists) {
+      await ghApi(`/repos/${upstreamOwner}/${upstreamRepo}/forks`, token, {
+        method: 'POST',
+        body: JSON.stringify({ default_branch_only: true }),
+      });
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          await ghApi(`/repos/${userLogin}/${upstreamRepo}/git/ref/heads/main`, token);
+          forkExists = true;
+          break;
+        } catch {
+          // keep waiting
+        }
+      }
+      if (!forkExists) {
+        throw new Error('Fork 创建较慢，请稍候 5 秒后重试');
+      }
+    }
+
+    onProgress?.({ step: 'sync', message: '正在同步个人 Fork 与主仓库最新进度...' });
+    try {
+      await ghApi(`/repos/${userLogin}/${upstreamRepo}/merge-upstream`, token, {
+        method: 'POST',
+        body: JSON.stringify({ branch: 'main' }),
+      });
+    } catch {
+      // Already up to date or fast-forward; continue cleanly
+    }
+  }
+
+  onProgress?.({ step: 'branch', message: '正在拉取主分支基线并准备独立分支...' });
+  const upstreamRef = await ghApi<{ object: { sha: string } }>(
+    `/repos/${upstreamOwner}/${upstreamRepo}/git/ref/heads/main`,
+    token,
+  );
+  const baseCommitSha = upstreamRef.object.sha;
+
+  let commitParentSha = baseCommitSha;
+  if (!isOwner) {
+    try {
+      const forkRef = await ghApi<{ object: { sha: string } }>(
+        `/repos/${targetOwner}/${targetRepo}/git/ref/heads/main`,
+        token,
+      );
+      commitParentSha = forkRef.object.sha;
+    } catch {
+      commitParentSha = baseCommitSha;
+    }
+  }
+
+  const parentCommit = await ghApi<{ tree: { sha: string } }>(
+    `/repos/${targetOwner}/${targetRepo}/git/commits/${commitParentSha}`,
+    token,
+  );
+
+  return {
+    upstreamOwner,
+    upstreamRepo,
+    targetOwner,
+    targetRepo,
+    isOwner,
+    commitParentSha,
+    parentTreeSha: parentCommit.tree.sha,
+  };
+}
+
+async function pollGatekeeperPr(params: {
+  upstreamOwner: string;
+  upstreamRepo: string;
+  prNumber: number;
+  token: string;
+}): Promise<{ state: SubmissionResult['state']; gatekeeperComment: string }> {
+  const { upstreamOwner, upstreamRepo, prNumber, token } = params;
+  let finalState: SubmissionResult['state'] = 'open_pending';
+  let gatekeeperComment = '';
+
+  for (let i = 0; i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 4000));
+    try {
+      const prState = await ghApi<{ merged: boolean; state: string; labels: Array<{ name: string }> }>(
+        `/repos/${upstreamOwner}/${upstreamRepo}/pulls/${prNumber}`,
+        token,
+      );
+      const comments = await ghApi<Array<{ body: string }>>(
+        `/repos/${upstreamOwner}/${upstreamRepo}/issues/${prNumber}/comments`,
+        token,
+      );
+      const latestBody = comments[comments.length - 1]?.body ?? '';
+      if (latestBody) gatekeeperComment = latestBody;
+
+      if (
+        prState.merged ||
+        (prState.state === 'closed' &&
+          (latestBody.includes('已通过兼容通道自动合入主库') ||
+            latestBody.includes('已自动合入主库') ||
+            latestBody.includes('已通过兼容通道撤回译文') ||
+            latestBody.includes('已撤回译文并清除归属记录')))
+      ) {
+        finalState = 'merged';
+        break;
+      }
+      if (prState.labels.some((l) => l.name === 'needs-admin-review')) {
+        finalState = 'needs_admin_review';
+        break;
+      }
+      if (latestBody.includes('投稿未通过自动门禁校验')) {
+        finalState = 'rejected';
+        break;
+      }
+    } catch {
+      // Continue polling
+    }
+  }
+
+  return { state: finalState, gatekeeperComment };
 }
 
 /**
@@ -294,5 +479,123 @@ export async function submitTranslationsToGitHub(params: {
     branchName,
     state: finalState,
     gatekeeperComment,
+  };
+}
+
+/**
+ * Self-retraction pipeline: deletes a translator's own uploaded CSV (or any CSV if admin)
+ * via a normal PR validated by the cloud Gatekeeper, then clears ownership & refreshes Pages.
+ */
+export async function retractTranslationFromGitHub(params: {
+  story: CatalogStoryEntry;
+  session: AuthSession;
+  settings: AppSettings;
+  isAdmin: boolean;
+  onProgress?: (ev: SubmitProgressEvent) => void;
+}): Promise<SubmissionResult> {
+  const { story, session, settings, isAdmin, onProgress } = params;
+  if (!canRetractStory(story, session.user.id, isAdmin) || !story.dataRelPath) {
+    throw new Error('无权撤回该译文：仅允许译者本人撤回自己上传的译文，或由仓库管理员处理');
+  }
+
+  const token = session.token;
+  const userLogin = session.user.login;
+  const ctx = await prepareTargetRepoContext({ session, settings, onProgress });
+
+  onProgress?.({ step: 'commit', message: `正在提交删除记录（${story.dataRelPath}）...` });
+  const newTree = await ghApi<{ sha: string }>(
+    `/repos/${ctx.targetOwner}/${ctx.targetRepo}/git/trees`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        base_tree: ctx.parentTreeSha,
+        tree: [buildDeleteTreeItem(story.dataRelPath)],
+      }),
+    },
+  );
+
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+  const branchName = `retract/${userLogin}/${stamp}`;
+  const commitMsg = `revert(story): retract ${story.infoPath} by @${userLogin}`;
+
+  const newCommit = await ghApi<{ sha: string }>(
+    `/repos/${ctx.targetOwner}/${ctx.targetRepo}/git/commits`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        message: commitMsg,
+        tree: newTree.sha,
+        parents: [ctx.commitParentSha],
+      }),
+    },
+  );
+
+  await ghApi(`/repos/${ctx.targetOwner}/${ctx.targetRepo}/git/refs`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      ref: `refs/heads/${branchName}`,
+      sha: newCommit.sha,
+    }),
+  });
+
+  onProgress?.({ step: 'pr', message: '正在发起撤回 PR 并等待云端 Gatekeeper 身份核验...' });
+  const prTitle = `撤回译文：${story.cardOrEventName} #${story.part}（${session.translatorDisplayName}）`;
+  const prBody = [
+    `由 **SC Translation Studio** 发起的译文撤回请求（操作人：@${userLogin}）。`,
+    '',
+    '| 逻辑路径 (`info`) | 撤回文件 | 原译者署名 |',
+    '|---|---|---|',
+    `| \`${story.infoPath}\` | \`${story.dataRelPath}\` | ${story.translator || '-'} |`,
+  ].join('\n');
+
+  const pr = await ghApi<{ number: number; html_url: string }>(
+    `/repos/${ctx.upstreamOwner}/${ctx.upstreamRepo}/pulls`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        title: prTitle,
+        head: ctx.isOwner ? branchName : `${ctx.targetOwner}:${branchName}`,
+        base: 'main',
+        body: prBody,
+      }),
+    },
+  );
+
+  onProgress?.({
+    step: 'polling',
+    message: `撤回 PR #${pr.number} 已创建，等待云端 Gatekeeper 校验并清除归属...`,
+  });
+
+  const polled = await pollGatekeeperPr({
+    upstreamOwner: ctx.upstreamOwner,
+    upstreamRepo: ctx.upstreamRepo,
+    prNumber: pr.number,
+    token,
+  });
+
+  // Best-effort cleanup of temporary branch on upstream if repo owner
+  if (ctx.isOwner && polled.state === 'merged') {
+    try {
+      await ghApi(
+        `/repos/${ctx.upstreamOwner}/${ctx.upstreamRepo}/git/refs/heads/${encodeURIComponent(branchName)}`,
+        token,
+        { method: 'DELETE' },
+      );
+    } catch {
+      // Ignore cleanup failure
+    }
+  }
+
+  onProgress?.({ step: 'done', message: `撤回流程结束（PR #${pr.number}）` });
+
+  return {
+    prNumber: pr.number,
+    prUrl: pr.html_url,
+    branchName,
+    state: polled.state,
+    gatekeeperComment: polled.gatekeeperComment,
   };
 }

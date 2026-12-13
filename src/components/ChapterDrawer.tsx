@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
+  CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   FileArchive,
   FileText,
@@ -9,6 +12,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -18,6 +22,12 @@ import {
   getCardAssetUrl,
   triggerFileDownload,
 } from '../lib/data-service';
+import {
+  canRetractStory,
+  retractTranslationFromGitHub,
+  type SubmissionResult,
+  type SubmitProgressEvent,
+} from '../lib/github-submit';
 import type {
   AppSettings,
   AuthSession,
@@ -32,10 +42,12 @@ interface ChapterDrawerProps {
   stories: CatalogStoryEntry[];
   settings: AppSettings;
   session: AuthSession | null;
+  isAdmin?: boolean;
   onClose: () => void;
   onOpenUpload: (targetStories: CatalogStoryEntry[], contextTitle: string) => void;
   onOpenTxtImport: (story: CatalogStoryEntry) => void;
   onOpenPreview: (payload: StoryPreviewLaunchPayload) => void;
+  onRetractedRefresh?: () => Promise<void>;
   onToast: (msg: string) => void;
 }
 
@@ -44,10 +56,12 @@ export function ChapterDrawer({
   stories,
   settings,
   session,
+  isAdmin = false,
   onClose,
   onOpenUpload,
   onOpenTxtImport,
   onOpenPreview,
+  onRetractedRefresh,
   onToast,
 }: ChapterDrawerProps) {
   const [includeAiDraft, setIncludeAiDraft] = useState(false);
@@ -56,9 +70,21 @@ export function ChapterDrawer({
   const [showFesArt, setShowFesArt] = useState(false);
   const [artFailed, setArtFailed] = useState(false);
 
+  // Self-retraction confirmation modal state
+  const [retractTarget, setRetractTarget] = useState<CatalogStoryEntry | null>(null);
+  const [retractBusy, setRetractBusy] = useState(false);
+  const [retractProgress, setRetractProgress] = useState<SubmitProgressEvent | null>(null);
+  const [retractError, setRetractError] = useState('');
+  const [retractResult, setRetractResult] = useState<SubmissionResult | null>(null);
+
   useEffect(() => {
     setShowFesArt(false);
     setArtFailed(false);
+    setRetractTarget(null);
+    setRetractBusy(false);
+    setRetractProgress(null);
+    setRetractError('');
+    setRetractResult(null);
   }, [chapter?.chapterKey]);
 
   if (!chapter) return null;
@@ -372,12 +398,169 @@ export function ChapterDrawer({
                     <Upload className="h-3.5 w-3.5" />
                     上传单话
                   </button>
+                  {canRetractStory(story, session?.user.id ?? null, isAdmin) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRetractTarget(story);
+                        setRetractError('');
+                        setRetractResult(null);
+                        setRetractProgress(null);
+                      }}
+                      className="ag-glass-pill inline-flex items-center justify-center gap-1 rounded-xl border border-rose-400/40 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-500/15 dark:text-rose-300"
+                      title="撤回并删除你上传的该话译文 CSV"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      撤回译文
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           ))}
         </div>
       </div>
+
+      {/* Retract Confirmation Modal */}
+      {retractTarget && session && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!retractBusy) setRetractTarget(null);
+          }}
+        >
+          <div
+            className="ag-glass-strong w-full max-w-md space-y-4 rounded-3xl p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="h-5 w-5 shrink-0" />
+                <h3 className="text-base font-bold">确认撤回已上传译文</h3>
+              </div>
+              <button
+                type="button"
+                disabled={retractBusy}
+                onClick={() => setRetractTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 rounded-2xl bg-rose-500/8 p-3.5 text-xs text-slate-700 dark:text-slate-200">
+              <div className="font-bold text-slate-900 dark:text-white">
+                #{retractTarget.part} {retractTarget.title}
+              </div>
+              <div className="break-all font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                {retractTarget.dataRelPath}
+              </div>
+              <div>
+                当前署名：<strong>{retractTarget.translator || '无'}</strong>
+                {isAdmin && retractTarget.ownerGithubId !== session.user.id
+                  ? '（将以管理员维护权限执行删除）'
+                  : '（本人上传译文）'}
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              撤回后会通过云端安全门禁删除主库中的该话译文 CSV 并清除归属记录（若该话存在 AI 参考稿则自动回退为 AI 参考，否则恢复为未译）。云端门禁会独立校验本人身份，绝不会影响他人译文。
+            </p>
+
+            {retractBusy && retractProgress && (
+              <div className="flex items-center gap-2.5 rounded-xl bg-sky-500/10 px-3.5 py-2.5 text-xs font-medium text-sky-900 dark:text-sky-200">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-500" />
+                <span>{retractProgress.message}</span>
+              </div>
+            )}
+
+            {retractError && (
+              <div className="rounded-xl border border-rose-400/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                撤回失败：{retractError}
+              </div>
+            )}
+
+            {retractResult && (
+              <div
+                className={`rounded-2xl border p-3 text-xs ${
+                  retractResult.state === 'merged'
+                    ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                    : retractResult.state === 'rejected'
+                      ? 'border-rose-400/40 bg-rose-500/10 text-rose-900 dark:text-rose-200'
+                      : 'border-sky-400/40 bg-sky-500/10 text-sky-900 dark:text-sky-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold">
+                    <CheckCircle2 className="h-4 w-4" />
+                    {retractResult.state === 'merged'
+                      ? `PR #${retractResult.prNumber} 已撤回并刷新索引！`
+                      : retractResult.state === 'rejected'
+                        ? `PR #${retractResult.prNumber} 未通过门禁校验`
+                        : `撤回 PR #${retractResult.prNumber} 已创建，云端处理中`}
+                  </span>
+                  <a
+                    href={retractResult.prUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold underline"
+                  >
+                    查看 PR
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={retractBusy}
+                onClick={() => setRetractTarget(null)}
+                className="ag-glass-pill rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-white/80 disabled:opacity-40 dark:text-slate-300"
+              >
+                {retractResult ? '关闭' : '取消'}
+              </button>
+              {!retractResult && (
+                <button
+                  type="button"
+                  disabled={retractBusy}
+                  onClick={async () => {
+                    setRetractBusy(true);
+                    setRetractError('');
+                    try {
+                      const res = await retractTranslationFromGitHub({
+                        story: retractTarget,
+                        session,
+                        settings,
+                        isAdmin,
+                        onProgress: setRetractProgress,
+                      });
+                      setRetractResult(res);
+                      if (res.state === 'merged') {
+                        onToast(`已成功撤回 #${retractTarget.part} 译文，正在刷新目录...`);
+                        await onRetractedRefresh?.();
+                      }
+                    } catch (err) {
+                      setRetractError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setRetractBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {retractBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  确认撤回删除
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

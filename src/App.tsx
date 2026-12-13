@@ -1253,6 +1253,7 @@ export default function App() {
         stories={activeChapter ? (storiesByChapter.get(activeChapter.chapterKey) ?? []) : []}
         settings={settings}
         session={session}
+        isAdmin={userIsAdmin}
         onClose={() => setActiveChapterKey(null)}
         onOpenUpload={(stories, title) => {
           setUploadState({ open: true, stories, title, preloadedFile: null });
@@ -1263,6 +1264,7 @@ export default function App() {
         onOpenPreview={(payload) => {
           setPreviewState({ open: true, payload });
         }}
+        onRetractedRefresh={() => runHotUpdate(settings, true)}
         onToast={showToast}
       />
 
