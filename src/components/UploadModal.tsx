@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   ExternalLink,
   Eye,
   FileArchive,
@@ -19,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { formatRemainingClaimDays } from '../lib/claims-service';
 import { getWhitelistRequestIssueUrl } from '../lib/github-allowlist';
 import {
   submitTranslationsToGitHub,
@@ -31,6 +33,7 @@ import type {
   AppSettings,
   AuthSession,
   CatalogStoryEntry,
+  StoryClaimRecord,
 } from '../types/catalog';
 import type { StoryPreviewLaunchPayload } from './StoryPreviewModal';
 
@@ -42,6 +45,7 @@ interface UploadModalProps {
   preloadedFile?: { name: string; content: string } | null;
   catalogByInfo: Map<string, CatalogStoryEntry>;
   catalogByStoryId: Map<string, CatalogStoryEntry>;
+  claimsMap?: Map<string, StoryClaimRecord>;
   session: AuthSession | null;
   settings: AppSettings;
   allowlist: AllowlistConfig | null;
@@ -60,6 +64,7 @@ export function UploadModal({
   preloadedFile,
   catalogByInfo,
   catalogByStoryId,
+  claimsMap,
   session,
   settings,
   allowlist,
@@ -521,6 +526,32 @@ export function UploadModal({
                               </span>
                             )}
                           </div>
+
+                          {(() => {
+                            const otherClaim = item.infoPath ? claimsMap?.get(item.infoPath) : null;
+                            if (!otherClaim || otherClaim.claimerGithubId === session?.user.id) {
+                              return null;
+                            }
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900">
+                                <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                <span>
+                                  防撞车提醒：该话正由 <strong>{otherClaim.claimerDisplayName}</strong> (@
+                                  {otherClaim.claimerLogin}) 认领翻译中（
+                                  {formatRemainingClaimDays(otherClaim.expiresAt)}）。
+                                </span>
+                                <a
+                                  href={otherClaim.issueUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-0.5 font-semibold underline"
+                                >
+                                  查看 #{otherClaim.issueNumber}
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </a>
+                              </div>
+                            );
+                          })()}
 
                           <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                             <span>署名：<strong>{item.translator || '未填写'}</strong></span>

@@ -4,6 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clapperboard,
+  Clock,
+  ExternalLink,
   Eye,
   FileUp,
   History,
@@ -31,6 +33,14 @@ import {
   saveCsvFileLocally,
   type StoryVisualCue,
 } from '../lib/data-service';
+import { formatRemainingClaimDays } from '../lib/claims-service';
+import {
+  analyzeLineGlossary,
+  collectGlossaryWarningIndices,
+  loadCustomGlossary,
+  saveCustomGlossary,
+  type CustomGlossaryRule,
+} from '../lib/glossary-hints';
 import { measureVisualWidth } from '../lib/lint-core';
 import {
   applyDraftToDoc,
@@ -67,6 +77,7 @@ import type {
   AuthSession,
   CatalogStoryEntry,
   CharacterDef,
+  StoryClaimRecord,
 } from '../types/catalog';
 import { LineEditor } from './preview/LineEditor';
 import { TranscriptSidebar, type LineFilter } from './preview/TranscriptSidebar';
@@ -101,6 +112,7 @@ interface StoryPreviewModalProps {
   session?: AuthSession | null;
   isAdmin?: boolean;
   catalogByInfo?: Map<string, CatalogStoryEntry>;
+  claimsMap?: Map<string, StoryClaimRecord>;
   onSubmitEditedCsv?: (payload: EditedStorySubmitPayload) => void;
   onClose: () => void;
   onToast: (msg: string) => void;
@@ -130,6 +142,7 @@ export function StoryPreviewModal({
   session = null,
   isAdmin = false,
   catalogByInfo,
+  claimsMap,
   onSubmitEditedCsv,
   onClose,
   onToast,
@@ -546,18 +559,54 @@ export function StoryPreviewModal({
     activeRowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [currentIndex]);
 
+  const [customGlossary, setCustomGlossary] = useState<CustomGlossaryRule[]>(() =>
+    loadCustomGlossary(),
+  );
+
+  const handleAddCustomGlossary = useCallback((wrong: string, suggested: string) => {
+    setCustomGlossary((prev) => {
+      const filtered = prev.filter((r) => r.wrong !== wrong);
+      const next: CustomGlossaryRule[] = [
+        { id: `custom-${Date.now()}`, wrong, suggested, reason: '自定义词条' },
+        ...filtered,
+      ];
+      saveCustomGlossary(next);
+      return next;
+    });
+  }, []);
+
+  const handleRemoveCustomGlossary = useCallback((id: string) => {
+    setCustomGlossary((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      saveCustomGlossary(next);
+      return next;
+    });
+  }, []);
+
+  const glossaryWarningIndices = useMemo(
+    () => (parsed ? collectGlossaryWarningIndices(parsed.lines, customGlossary) : new Set<number>()),
+    [parsed, customGlossary],
+  );
+
   const filteredLines = useMemo(() => {
     if (!parsed) return [];
     if (lineFilter === 'all') return parsed.lines;
     if (lineFilter === 'missing') return parsed.lines.filter((l) => l.isUntranslated);
     if (lineFilter === 'modified') return parsed.lines.filter((l) => modifiedIndices.has(l.index));
+    if (lineFilter === 'glossary') {
+      return parsed.lines.filter((l) => glossaryWarningIndices.has(l.index));
+    }
     if (lineFilter === 'width') {
       return parsed.lines.filter((l) => l.isOverRecommended || l.isTooManyLines);
     }
     return parsed.lines.filter(
-      (l) => l.issues.length > 0 || l.isUntranslated || l.isTooManyLines,
+      (l) =>
+        l.issues.length > 0 ||
+        l.isUntranslated ||
+        l.isTooManyLines ||
+        glossaryWarningIndices.has(l.index),
     );
-  }, [parsed, lineFilter, modifiedIndices]);
+  }, [parsed, lineFilter, modifiedIndices, glossaryWarningIndices]);
 
   // Strict no-overwrite-others submit permission
   const submitPermission = useMemo(
@@ -599,6 +648,13 @@ export function StoryPreviewModal({
   const accentColor = speakerChar?.color ?? '#38bdf8';
 
   const currentAiRef = resolveAiReferenceForLine(aiRefMap, currentLine);
+  const activeClaimForStory = resolvedInfoPath ? claimsMap?.get(resolvedInfoPath) ?? null : null;
+  const claimedByOther = Boolean(
+    activeClaimForStory && activeClaimForStory.claimerGithubId !== session?.user.id,
+  );
+  const currentGlossary = currentLine
+    ? analyzeLineGlossary(currentLine, customGlossary)
+    : { warnings: [], termRefs: [], speakerHint: null };
 
   const suggestedExportFilename = (() => {
     const raw =
@@ -715,7 +771,10 @@ export function StoryPreviewModal({
   const handleJumpNextIssue = () => {
     if (!parsed || parsed.lines.length === 0) return;
     const isProblem = (l: PreviewLineItem) =>
-      l.issues.length > 0 || l.isUntranslated || l.isTooManyLines;
+      l.issues.length > 0 ||
+      l.isUntranslated ||
+      l.isTooManyLines ||
+      glossaryWarningIndices.has(l.index);
     const nextAfter = parsed.lines.find((l) => l.index > currentIndex && isProblem(l));
     const wrapped = nextAfter ?? parsed.lines.find(isProblem);
     if (wrapped) {
@@ -723,7 +782,7 @@ export function StoryPreviewModal({
       setCurrentIndex(wrapped.index);
       if (stageMode === 'performance') requestStageSeek(wrapped.index);
     } else {
-      onToast('当前话全部台词 0 漏译、0 排版警告！');
+      onToast('当前话全部台词 0 漏译、0 排版与术语警告！');
     }
   };
 
@@ -962,6 +1021,30 @@ export function StoryPreviewModal({
             </button>
           </div>
         </div>
+
+        {/* Anti-collision banner when another translator holds an active claim */}
+        {claimedByOther && activeClaimForStory && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/35 bg-amber-500/12 px-5 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <div className="flex items-center gap-2 font-medium">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                防撞车提醒：该话正由 <strong>{activeClaimForStory.claimerDisplayName}</strong> (@
+                {activeClaimForStory.claimerLogin}) 认领翻译中（
+                {formatRemainingClaimDays(activeClaimForStory.expiresAt)}，至{' '}
+                {activeClaimForStory.expiresAt.slice(0, 10)}），建议先沟通避免重复劳动。
+              </span>
+            </div>
+            <a
+              href={activeClaimForStory.issueUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-400/50 hover:bg-white dark:bg-amber-950/60 dark:text-amber-200"
+            >
+              查看认领 #{activeClaimForStory.issueNumber}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        )}
 
         {/* Episode Switcher Bar */}
         {stories.length > 1 && (
@@ -1355,6 +1438,10 @@ export function StoryPreviewModal({
                         .then(() => onToast('已复制当前句日文原文'))
                         .catch(() => onToast('复制失败，请手动选中复制'));
                     }}
+                    glossaryAnalysis={currentGlossary}
+                    customGlossary={customGlossary}
+                    onAddCustomGlossary={handleAddCustomGlossary}
+                    onRemoveCustomGlossary={handleRemoveCustomGlossary}
                   />
                 )}
 
@@ -1502,6 +1589,7 @@ export function StoryPreviewModal({
             }}
             activeRowRef={activeRowRef}
             modifiedIndices={modifiedIndices}
+            glossaryWarningIndices={glossaryWarningIndices}
             editMode={editMode}
           />
         </div>

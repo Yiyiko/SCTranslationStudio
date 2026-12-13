@@ -4,15 +4,20 @@ import {
   BookOpen,
   ExternalLink,
   FastForward,
+  Film,
+  HardDrive,
   Loader2,
   Maximize2,
   Minimize2,
+  MonitorOff,
   Play,
   RotateCcw,
+  UserX,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { DEFAULT_SETTINGS, fetchRawScenarioJson } from '../lib/data-service';
+import { ensureDesktopAssetCacheProxy, isDesktopTauri } from '../lib/desktop-asset-cache';
 import {
   buildScenarioPopupMeta,
   mergeScenarioTracksWithLines,
@@ -72,8 +77,14 @@ export function ScenarioPlayerFrame({
   const [activePreset, setActivePreset] = useState<'NORMAL' | 'AUTO' | 'FAST'>('NORMAL');
   const [volume, setVolume] = useState(0.45);
   const [muted, setMuted] = useState(false);
+  const [currentHasVoice, setCurrentHasVoice] = useState(false);
+  const [debugState, setDebugState] = useState({
+    greenScreen: false,
+    hideSpine: false,
+    hideUI: false,
+  });
 
-  const assetBase = useMemo(
+  const upstreamAssetBase = useMemo(
     () =>
       (settings.performanceAssetBaseUrl || DEFAULT_SETTINGS.performanceAssetBaseUrl)
         .trim()
@@ -81,10 +92,51 @@ export function ScenarioPlayerFrame({
     [settings.performanceAssetBaseUrl],
   );
 
+  const upstreamJsonBase = useMemo(
+    () =>
+      (settings.cardArtBaseUrl || DEFAULT_SETTINGS.cardArtBaseUrl)
+        .trim()
+        .replace(/\/+$/, ''),
+    [settings.cardArtBaseUrl],
+  );
+
+  const wantsDesktopCache = isDesktopTauri() && settings.enableDesktopAssetCache;
+  const [resolvedAssetBase, setResolvedAssetBase] = useState<string | null>(() =>
+    wantsDesktopCache ? null : upstreamAssetBase,
+  );
+  const [usingDesktopCache, setUsingDesktopCache] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (!wantsDesktopCache) {
+      setResolvedAssetBase(upstreamAssetBase);
+      setUsingDesktopCache(false);
+      return;
+    }
+    setResolvedAssetBase(null);
+    void ensureDesktopAssetCacheProxy(upstreamAssetBase, upstreamJsonBase).then((info) => {
+      if (!alive) return;
+      if (info?.localAssetBaseUrl) {
+        setResolvedAssetBase(info.localAssetBaseUrl);
+        setUsingDesktopCache(true);
+      } else {
+        setResolvedAssetBase(upstreamAssetBase);
+        setUsingDesktopCache(false);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [wantsDesktopCache, upstreamAssetBase, upstreamJsonBase]);
+
+  const assetBase = resolvedAssetBase ?? upstreamAssetBase;
+
   const iframeSrc = useMemo(
     () =>
-      `./scenario-player/index.html?embed=1&language=cn&assetBase=${encodeURIComponent(assetBase)}`,
-    [assetBase],
+      resolvedAssetBase
+        ? `./scenario-player/index.html?embed=1&language=cn&assetBase=${encodeURIComponent(resolvedAssetBase)}`
+        : null,
+    [resolvedAssetBase],
   );
 
   const frameKey = `${sessionKey}::${assetBase}::${reloadNonce}`;
@@ -116,6 +168,8 @@ export function ScenarioPlayerFrame({
     setIframeReady(false);
     setLoadSent(false);
     setActivePreset('NORMAL');
+    setCurrentHasVoice(false);
+    setDebugState({ greenScreen: false, hideSpine: false, hideUI: false });
 
     if (!infoPath) {
       setStage('error');
@@ -166,8 +220,20 @@ export function ScenarioPlayerFrame({
         setStage('await_start');
       } else if (msg.type === 'sczh:started') {
         setStage('playing');
-      } else if (msg.type === 'sczh:track' && typeof msg.lineIndex === 'number' && msg.lineIndex >= 0) {
-        onTrackChangeRef.current(msg.lineIndex);
+      } else if (msg.type === 'sczh:track') {
+        if (typeof msg.hasVoice === 'boolean') {
+          setCurrentHasVoice(msg.hasVoice);
+        }
+        if (typeof msg.lineIndex === 'number' && msg.lineIndex >= 0) {
+          onTrackChangeRef.current(msg.lineIndex);
+        }
+      } else if (msg.type === 'sczh:debugState' && msg.state && typeof msg.state === 'object') {
+        const s = msg.state as Record<string, unknown>;
+        setDebugState({
+          greenScreen: Boolean(s.greenScreen),
+          hideSpine: Boolean(s.hideSpine),
+          hideUI: Boolean(s.hideUI),
+        });
       } else if (msg.type === 'sczh:ended') {
         setStage('ended');
       } else if (msg.type === 'sczh:error') {
@@ -269,6 +335,15 @@ export function ScenarioPlayerFrame({
     postToIframe({ type: 'sczh:volume', master: nextMuted ? 0 : nextVol });
   };
 
+  const handleDebugAction = (
+    action: 'greenScreen' | 'hideSpine' | 'hideUI' | 'resetVisuals' | 'replayVoice',
+  ) => {
+    postToIframe({ type: 'sczh:debug', action });
+  };
+
+  const hasAnyRecordingToggle =
+    debugState.greenScreen || debugState.hideSpine || debugState.hideUI;
+
   if (stage === 'error') {
     return (
       <div className="flex aspect-video w-full flex-col items-center justify-center rounded-2xl border border-amber-400/35 bg-slate-900/95 p-6 text-center text-slate-200 shadow-2xl">
@@ -306,15 +381,17 @@ export function ScenarioPlayerFrame({
             : 'aspect-video rounded-2xl shadow-2xl ring-1 ring-black/20 dark:ring-white/15'
         }`}
       >
-        <iframe
-          key={frameKey}
-          ref={iframeRef}
-          src={iframeSrc}
-          title="ShinyScenarioViewer 完整演出播放器"
-          allow="autoplay; fullscreen"
-          allowFullScreen
-          className="h-full w-full border-0"
-        />
+        {iframeSrc && (
+          <iframe
+            key={frameKey}
+            ref={iframeRef}
+            src={iframeSrc}
+            title="ShinyScenarioViewer 完整演出播放器"
+            allow="autoplay; fullscreen"
+            allowFullScreen
+            className="h-full w-full border-0"
+          />
+        )}
 
         {/* Subtle auto-dimmed exit-fullscreen button while in fullscreen */}
         {isFullscreen && (
@@ -347,7 +424,9 @@ export function ScenarioPlayerFrame({
               </div>
             )}
             <p className="mt-2 text-[10px] text-slate-400">
-              首次加载某话素材需数秒，素材源：{assetBase}
+              {usingDesktopCache
+                ? '已启用桌面端本地磁盘缓存，已看过的立绘/音频下次将秒级加载'
+                : `首次加载某话素材需数秒，素材源：${upstreamAssetBase}`}
             </p>
           </div>
         )}
@@ -440,6 +519,73 @@ export function ScenarioPlayerFrame({
             )}
             {isFullscreen ? '退出全屏' : '全屏'}
           </button>
+
+          <span className="mx-0.5 hidden h-3.5 w-px bg-slate-300/60 sm:inline-block dark:bg-white/15" />
+
+          {/* Recording & Voice Proofreading Helpers */}
+          <button
+            type="button"
+            disabled={stage !== 'playing' || !currentHasVoice}
+            onClick={() => handleDebugAction('replayVoice')}
+            className="ag-glass-pill inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-600 hover:bg-white/80 disabled:opacity-35 dark:text-slate-300"
+            title={currentHasVoice ? '重播当前句角色语音' : '当前句无角色语音'}
+          >
+            <Volume2 className="h-3 w-3 text-sky-500" />
+            重播语音
+          </button>
+          <button
+            type="button"
+            disabled={stage !== 'playing'}
+            onClick={() => handleDebugAction('greenScreen')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition disabled:opacity-40 ${
+              debugState.greenScreen
+                ? 'bg-emerald-500 text-white shadow-sm'
+                : 'ag-glass-pill text-slate-600 hover:bg-white/80 dark:text-slate-300'
+            }`}
+            title="切换绿幕抠像背景 (快捷键 F2)"
+          >
+            <Film className="h-3 w-3" />
+            绿幕
+          </button>
+          <button
+            type="button"
+            disabled={stage !== 'playing'}
+            onClick={() => handleDebugAction('hideSpine')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition disabled:opacity-40 ${
+              debugState.hideSpine
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'ag-glass-pill text-slate-600 hover:bg-white/80 dark:text-slate-300'
+            }`}
+            title="隐藏 Spine 角色立绘 (快捷键 F3)"
+          >
+            <UserX className="h-3 w-3" />
+            隐立绘
+          </button>
+          <button
+            type="button"
+            disabled={stage !== 'playing'}
+            onClick={() => handleDebugAction('hideUI')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition disabled:opacity-40 ${
+              debugState.hideUI
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'ag-glass-pill text-slate-600 hover:bg-white/80 dark:text-slate-300'
+            }`}
+            title="隐藏对话框与界面按钮，适合纯画面录屏 (快捷键 F4)"
+          >
+            <MonitorOff className="h-3 w-3" />
+            隐UI
+          </button>
+          {hasAnyRecordingToggle && (
+            <button
+              type="button"
+              disabled={stage !== 'playing'}
+              onClick={() => handleDebugAction('resetVisuals')}
+              className="rounded-lg bg-rose-500/15 px-2 py-1 font-semibold text-rose-600 hover:bg-rose-500/25 dark:text-rose-300"
+              title="复位全部录屏视觉开关 (快捷键 F1)"
+            >
+              复位
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -469,6 +615,15 @@ export function ScenarioPlayerFrame({
             />
           </div>
 
+          {usingDesktopCache && (
+            <span
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+              title="桌面端本地磁盘缓存已激活：Spine/背景/语音自动落盘复读免重复下载"
+            >
+              <HardDrive className="h-2.5 w-2.5" />
+              本地缓存
+            </span>
+          )}
           {merged && merged.unmatchedTrackCount > 0 && (
             <span
               className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"

@@ -162,6 +162,26 @@ export interface AuthSession {
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type PreviewModePreference = 'quick' | 'performance';
 
+export interface StoryClaimRecord {
+  infoPath: string;
+  storyId: string;
+  title: string;
+  issueNumber: number;
+  issueUrl: string;
+  claimerGithubId: number;
+  claimerLogin: string;
+  claimerDisplayName: string;
+  claimedAt: string;
+  expiresAt: string;
+  note: string;
+}
+
+export interface ClaimsIndex {
+  version: 1;
+  updatedAt: string;
+  claims: Record<string, StoryClaimRecord>;
+}
+
 export interface AppSettings {
   dataRepoOwner: string;
   dataRepoName: string;
@@ -170,6 +190,7 @@ export interface AppSettings {
   cardArtBaseUrl: string;
   performanceAssetBaseUrl: string;
   defaultPreviewMode: PreviewModePreference;
+  enableDesktopAssetCache: boolean;
   githubOAuthClientId: string;
   autoCheckUpdatesOnStart: boolean;
   themeMode: ThemeMode;

@@ -11,9 +11,10 @@
 //   Space — skip current track
 //   S — toggle speed mode (Manual / Auto / Fast)
 class DebugController {
-    constructor(advPlayer, app) {
+    constructor(advPlayer, app, onStateChange) {
         this._adv = advPlayer;
         this._app = app;
+        this._onStateChange = typeof onStateChange === 'function' ? onStateChange : null;
 
         this._greenScreen = false;
         this._hideSpine   = false;
@@ -139,29 +140,47 @@ class DebugController {
         if (this._overlayVisible) this._refreshOverlay();
     }
 
+    getState() {
+        return {
+            greenScreen: this._greenScreen,
+            hideSpine: this._hideSpine,
+            hideUI: this._hideUI,
+        };
+    }
+
+    _notifyState() {
+        if (this._onStateChange) {
+            try { this._onStateChange(this.getState()); } catch (_) {}
+        }
+    }
+
     _normal() {
-        this._setGreenScreen(false);
-        this._setHideSpine(false);
-        this._setHideUI(false);
+        this._setGreenScreen(false, true);
+        this._setHideSpine(false, true);
+        this._setHideUI(false, true);
         this._refreshOverlay();
+        this._notifyState();
     }
     _toggleGreenScreen() { this._setGreenScreen(!this._greenScreen); this._refreshOverlay(); }
     _toggleHideSpine()   { this._setHideSpine(!this._hideSpine); this._refreshOverlay(); }
     _toggleHideUI()      { this._setHideUI(!this._hideUI); this._refreshOverlay(); }
 
-    _setGreenScreen(on) {
+    _setGreenScreen(on, silent) {
         this._greenScreen = on;
         this._greenOverlay.visible = on;
         this._adv._fgLayer.stageObj.visible = !on;
+        if (!silent) this._notifyState();
     }
-    _setHideSpine(on) {
+    _setHideSpine(on, silent) {
         this._hideSpine = on;
         this._adv._characterStage.stageObj.visible = !on;
+        if (!silent) this._notifyState();
     }
-    _setHideUI(on) {
+    _setHideUI(on, silent) {
         this._hideUI = on;
         this._adv._mainController.stageObj.visible = !on;
         this._adv._scenarioPlayer.stageObj.visible = !on;
+        if (!silent) this._notifyState();
     }
 
     _skipTrack() {

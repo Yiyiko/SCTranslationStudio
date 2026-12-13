@@ -1,16 +1,25 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  BookMarked,
   Check,
   Copy,
   Download,
   ExternalLink,
   Loader2,
   Lock,
+  Plus,
   RotateCcw,
   Save,
   Sparkles,
+  Trash2,
   UploadCloud,
 } from 'lucide-react';
+import {
+  applyGlossaryReplacement,
+  type CustomGlossaryRule,
+  type LineGlossaryAnalysis,
+} from '../../lib/glossary-hints';
 import { isPureAiTranslator } from '../../lib/lint-core';
 import type { EditorSubmitPermission } from '../../lib/story-editor';
 import { DIALOGUE_HARD_OVERFLOW_LEN, DIALOGUE_MAX_LINES, type PreviewLineItem } from '../../lib/story-preview';
@@ -39,6 +48,10 @@ interface LineEditorProps {
   checkingSubmit: boolean;
   contactAdminUrl: string;
   onCopyOriginal: () => void;
+  glossaryAnalysis: LineGlossaryAnalysis;
+  customGlossary: readonly CustomGlossaryRule[];
+  onAddCustomGlossary: (wrong: string, suggested: string) => void;
+  onRemoveCustomGlossary: (id: string) => void;
 }
 
 export function LineEditor({
@@ -65,9 +78,16 @@ export function LineEditor({
   checkingSubmit,
   contactAdminUrl,
   onCopyOriginal,
+  glossaryAnalysis,
+  customGlossary,
+  onAddCustomGlossary,
+  onRemoveCustomGlossary,
 }: LineEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const translatorInputRef = useRef<HTMLInputElement | null>(null);
+  const [glossaryPanelOpen, setGlossaryPanelOpen] = useState(false);
+  const [newWrong, setNewWrong] = useState('');
+  const [newSuggested, setNewSuggested] = useState('');
 
   // When switching lines while user is editing, keep focus smoothly in textarea
   useEffect(() => {
@@ -232,11 +252,148 @@ export function LineEditor({
           <span>
             快捷键：Enter 下一句 · Shift+Enter 换行 · Ctrl+Enter 下一未译 · Alt+↑/↓ 上下句 · Ctrl+S 保存 · Esc 失焦
           </span>
-          <span className="font-mono">
-            已译 {translatedLines}/{totalLines}
-            {modifiedCount > 0 ? ` · 本次修改 ${modifiedCount} 句` : ''}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setGlossaryPanelOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 hover:bg-sky-500/10 dark:text-sky-400"
+              title="管理本地自定义术语/错译替换词条"
+            >
+              <BookMarked className="h-3 w-3" />
+              自定义术语({customGlossary.length})
+            </button>
+            <span className="font-mono">
+              已译 {translatedLines}/{totalLines}
+              {modifiedCount > 0 ? ` · 本次修改 ${modifiedCount} 句` : ''}
+            </span>
+          </div>
         </div>
+
+        {/* Glossary & Speaker Tone Hints Strip */}
+        {(glossaryAnalysis.warnings.length > 0 ||
+          glossaryAnalysis.termRefs.length > 0 ||
+          glossaryAnalysis.speakerHint) && (
+          <div className="mt-2 space-y-1.5 rounded-xl border border-slate-200/60 bg-slate-900/[0.03] px-2.5 py-2 text-[11px] dark:border-white/10 dark:bg-white/[0.03]">
+            {glossaryAnalysis.warnings.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="h-3 w-3" />
+                  术语提醒
+                </span>
+                {glossaryAnalysis.warnings.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() =>
+                      onChangeTrans(applyGlossaryReplacement(line.transZh, w.wrong, w.suggested))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-900 transition hover:bg-amber-500/25 dark:text-amber-200"
+                    title={`${w.reason} — 点击一键将「${w.wrong}」替换为「${w.suggested}」`}
+                  >
+                    「{w.wrong}」→「{w.suggested}」
+                    <span className="rounded bg-amber-500/20 px-1 text-[9px]">替换</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {glossaryAnalysis.termRefs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                  译名参考
+                </span>
+                {glossaryAnalysis.termRefs.map((ref) => (
+                  <button
+                    key={`${ref.jp}-${ref.zh}`}
+                    type="button"
+                    onClick={() => {
+                      if (!line.transZh.includes(ref.zh)) {
+                        onChangeTrans(`${line.transZh}${ref.zh}`);
+                      } else {
+                        void navigator.clipboard?.writeText(ref.zh);
+                      }
+                    }}
+                    className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-800 transition hover:bg-sky-500/20 dark:text-sky-200"
+                    title={`点击插入「${ref.zh}」（若译文已包含则复制）`}
+                  >
+                    {ref.jp} → <span className="font-semibold">{ref.zh}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {glossaryAnalysis.speakerHint && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600 dark:text-slate-300">
+                <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
+                  {glossaryAnalysis.speakerHint.label} 语癖
+                </span>
+                <span>对 P：{glossaryAnalysis.speakerHint.pCall}</span>
+                <span className="text-slate-400">·</span>
+                <span>{glossaryAnalysis.speakerHint.toneTip}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Inline Custom Glossary Manager */}
+        {glossaryPanelOpen && (
+          <div className="mt-2 space-y-2 rounded-xl border border-sky-400/35 bg-sky-500/[0.06] p-2.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                value={newWrong}
+                onChange={(e) => setNewWrong(e.target.value)}
+                placeholder="待替换词（如：制片人）"
+                className="ag-glass-input w-36 rounded-lg px-2 py-1 text-xs"
+              />
+              <span className="text-slate-400">→</span>
+              <input
+                type="text"
+                value={newSuggested}
+                onChange={(e) => setNewSuggested(e.target.value)}
+                placeholder="建议译法（如：制作人）"
+                className="ag-glass-input w-36 rounded-lg px-2 py-1 text-xs"
+              />
+              <button
+                type="button"
+                disabled={!newWrong.trim() || !newSuggested.trim()}
+                onClick={() => {
+                  onAddCustomGlossary(newWrong.trim(), newSuggested.trim());
+                  setNewWrong('');
+                  setNewSuggested('');
+                }}
+                className="ag-accent-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+              >
+                <Plus className="h-3 w-3" />
+                添加词条
+              </button>
+            </div>
+            {customGlossary.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {customGlossary.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300/60 bg-white/70 px-2 py-0.5 text-[10px] text-slate-700 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+                  >
+                    {item.wrong} → {item.suggested}
+                    <button
+                      type="button"
+                      onClick={() => onRemoveCustomGlossary(item.id)}
+                      className="text-rose-500 hover:text-rose-600"
+                      title="删除词条"
+                    >
+                      <Trash2 className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                可添加组内约定的专属人名/口癖替换词条（保存在本机，自动参与全话术语校验）。
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Row 4: Translator signature + draft status + export/submit actions */}

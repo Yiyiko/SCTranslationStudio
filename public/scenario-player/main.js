@@ -94,6 +94,7 @@ function initEmbedBridge(defaultLanguage) {
     };
 
     let activeAdvPlayer = null;
+    let activeDebugController = null;
     let bootStarted = false;
 
     const handleMessage = async (event) => {
@@ -114,7 +115,10 @@ function initEmbedBridge(defaultLanguage) {
                     initialTrackIndex: typeof msg.initialTrackIndex === 'number' ? msg.initialTrackIndex : 0,
                     masterVolume: typeof msg.masterVolume === 'number' ? msg.masterVolume : 0.4,
                     postToParent,
-                    onPlayerReady: (player) => { activeAdvPlayer = player; },
+                    onPlayerReady: (player, debugController) => {
+                        activeAdvPlayer = player;
+                        activeDebugController = debugController || null;
+                    },
                 });
             } catch (err) {
                 postToParent({
@@ -134,6 +138,15 @@ function initEmbedBridge(defaultLanguage) {
             activeAdvPlayer.applyControlPreset(msg.preset);
         } else if (msg.type === 'sczh:volume' && typeof msg.master === 'number') {
             activeAdvPlayer.setMasterVolume(msg.master);
+        } else if (msg.type === 'sczh:debug' && typeof msg.action === 'string') {
+            if (msg.action === 'replayVoice') {
+                activeAdvPlayer.replayCurrentVoice();
+            } else if (activeDebugController) {
+                if (msg.action === 'greenScreen') activeDebugController._toggleGreenScreen();
+                else if (msg.action === 'hideSpine') activeDebugController._toggleHideSpine();
+                else if (msg.action === 'hideUI') activeDebugController._toggleHideUI();
+                else if (msg.action === 'resetVisuals') activeDebugController._normal();
+            }
         }
     };
 
@@ -263,14 +276,17 @@ async function startEmbeddedScenarioPlayer(opts) {
             app.stage.setChildIndex(popup.stageObj, app.stage.children.length - 1);
         }
 
-        new DebugController(advPlayer, app);
-        onPlayerReady(advPlayer);
+        const debugController = new DebugController(advPlayer, app, (state) => {
+            postToParent({ type: 'sczh:debugState', state });
+        });
+        onPlayerReady(advPlayer, debugController);
 
         advPlayer.on('track', ({ trackIndex, track }) => {
             postToParent({
                 type: 'sczh:track',
                 trackIndex,
                 lineIndex: typeof track._sczhLineIdx === 'number' ? track._sczhLineIdx : -1,
+                hasVoice: Boolean(track && track.voice),
             });
         });
 

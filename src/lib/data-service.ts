@@ -9,6 +9,7 @@ import type {
   GitHubUser,
   RepoManifest,
 } from '../types/catalog';
+import { ensureDesktopAssetCacheProxy } from './desktop-asset-cache';
 import { normalizeStoryCsv, parseStoryCsvInfo } from './lint-core';
 
 const DB_NAME = 'sc-translation-studio-db';
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cardArtBaseUrl: 'https://service.sc-viewer.top/convert/cache',
   performanceAssetBaseUrl: 'https://service.sc-viewer.top/custom',
   defaultPreviewMode: 'quick',
+  enableDesktopAssetCache: true,
   githubOAuthClientId: '',
   autoCheckUpdatesOnStart: true,
   themeMode: 'system',
@@ -396,6 +398,12 @@ export async function fetchRawScenarioJson(
   if (cached) return cached;
 
   const bases = primaryBase === perfBase ? [primaryBase] : [primaryBase, perfBase];
+  if (isTauriRuntime() && settings.enableDesktopAssetCache) {
+    const proxy = await ensureDesktopAssetCacheProxy(perfBase, primaryBase);
+    if (proxy?.localJsonBaseUrl) {
+      bases.unshift(proxy.localJsonBaseUrl);
+    }
+  }
   for (const base of bases) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);

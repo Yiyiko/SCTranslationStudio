@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import { CheckCircle2, Languages } from 'lucide-react';
 import type { ParsedStoryPreview, PreviewLineItem } from '../../lib/story-preview';
 
-export type LineFilter = 'all' | 'issues' | 'missing' | 'width' | 'modified';
+export type LineFilter = 'all' | 'issues' | 'missing' | 'width' | 'glossary' | 'modified';
 
 interface TranscriptSidebarProps {
   parsed: ParsedStoryPreview | null;
@@ -13,6 +13,7 @@ interface TranscriptSidebarProps {
   onSelectLine: (index: number) => void;
   activeRowRef: RefObject<HTMLButtonElement | null>;
   modifiedIndices: ReadonlySet<number>;
+  glossaryWarningIndices: ReadonlySet<number>;
   editMode: boolean;
 }
 
@@ -25,16 +26,21 @@ export function TranscriptSidebar({
   onSelectLine,
   activeRowRef,
   modifiedIndices,
+  glossaryWarningIndices,
   editMode,
 }: TranscriptSidebarProps) {
   const modifiedCount = modifiedIndices.size;
+  const glossaryCount = glossaryWarningIndices.size;
 
   const filterButtons: Array<readonly [LineFilter, string]> = parsed
     ? [
         ['all', `全部(${parsed.lines.length})`],
-        ['issues', `问题(${parsed.stats.warningLineCount})`],
+        ['issues', `问题(${parsed.stats.warningLineCount + glossaryCount})`],
         ['missing', `漏译(${parsed.stats.missingCount})`],
         ['width', `超宽(${parsed.stats.overRecommendedCount})`],
+        ...(glossaryCount > 0
+          ? ([['glossary', `术语(${glossaryCount})`]] as Array<readonly [LineFilter, string]>)
+          : []),
         ...(editMode || modifiedCount > 0
           ? ([['modified', `已改(${modifiedCount})`]] as Array<readonly [LineFilter, string]>)
           : []),
@@ -93,20 +99,21 @@ export function TranscriptSidebar({
                   已修改 {modifiedCount}
                 </span>
               )}
+              {glossaryCount > 0 && (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+                  术语提醒 {glossaryCount}
+                </span>
+              )}
             </div>
 
             {/* Filter Pills */}
-            <div
-              className={`mt-2.5 grid gap-1 ${
-                filterButtons.length > 4 ? 'grid-cols-5' : 'grid-cols-4'
-              }`}
-            >
+            <div className="mt-2.5 flex flex-wrap gap-1">
               {filterButtons.map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => onChangeFilter(k)}
-                  className={`rounded-lg px-1 py-1 text-[10px] font-semibold transition ${
+                  className={`flex-1 basis-[22%] rounded-lg px-1 py-1 text-[10px] font-semibold transition ${
                     lineFilter === k
                       ? 'ag-accent-btn text-white'
                       : 'ag-glass-pill text-slate-600 hover:bg-white/75 dark:text-slate-300'
@@ -126,7 +133,8 @@ export function TranscriptSidebar({
         ) : (
           filteredLines.map((line) => {
             const active = line.index === currentIndex;
-            const hasWarn = line.issues.length > 0 || line.isTooManyLines;
+            const hasGlossaryWarn = glossaryWarningIndices.has(line.index);
+            const hasWarn = line.issues.length > 0 || line.isTooManyLines || hasGlossaryWarn;
             const isModified = modifiedIndices.has(line.index);
             return (
               <button
@@ -169,11 +177,15 @@ export function TranscriptSidebar({
                     line.transZh.replace(/\n/g, ' ↵ ')
                   )}
                 </div>
-                {line.issues.length > 0 && (
+                {line.issues.length > 0 ? (
                   <div className="mt-1 truncate text-[10px] font-medium text-amber-700 dark:text-amber-300">
                     ⚠ {line.issues[0].message}
                   </div>
-                )}
+                ) : hasGlossaryWarn ? (
+                  <div className="mt-1 truncate text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                    ⚠ 疑似术语/人名不统一（点击查看替换建议）
+                  </div>
+                ) : null}
               </button>
             );
           })

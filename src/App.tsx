@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownUp,
+  BookmarkCheck,
   Bot,
   Calendar,
   CheckCircle2,
@@ -43,6 +44,7 @@ import {
   loadSeenAnnouncementVersion,
   markAnnouncementSeen,
 } from './lib/announcements';
+import { fetchClaimsMap } from './lib/claims-service';
 import {
   checkAndSyncHotUpdate,
   exportChapterTemplatesZip,
@@ -66,11 +68,12 @@ import type {
   CatalogStatusIndex,
   CatalogStoryEntry,
   RepoManifest,
+  StoryClaimRecord,
   StorySubCategory,
   ThemeMode,
 } from './types/catalog';
 
-type StatusFilter = 'all' | 'ai_only' | 'need_work' | 'human_full' | 'mine';
+type StatusFilter = 'all' | 'ai_only' | 'need_work' | 'human_full' | 'mine' | 'claimed' | 'my_claims';
 
 const SUB_CATEGORY_TABS: Array<{ key: 'all' | StorySubCategory; label: string }> = [
   { key: 'all', label: '全部分类' },
@@ -88,6 +91,7 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogStatusIndex | null>(null);
   const [manifest, setManifest] = useState<RepoManifest | null>(null);
   const [allowlist, setAllowlist] = useState<AllowlistConfig | null>(null);
+  const [claimsMap, setClaimsMap] = useState<Map<string, StoryClaimRecord>>(() => new Map());
   const [syncing, setSyncing] = useState(true);
   const [syncError, setSyncError] = useState('');
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
@@ -170,12 +174,39 @@ export default function App() {
     );
   };
 
+  const refreshClaims = useCallback(
+    async (cfg: AppSettings, authSession: AuthSession | null) => {
+      try {
+        const nextMap = await fetchClaimsMap(cfg, authSession);
+        setClaimsMap(nextMap);
+      } catch {
+        // Non-blocking
+      }
+    },
+    [],
+  );
+
+  const handleClaimUpdated = useCallback(
+    (infoPath: string, nextClaim: StoryClaimRecord | null) => {
+      setClaimsMap((prev) => {
+        const copy = new Map(prev);
+        if (nextClaim) copy.set(infoPath, nextClaim);
+        else copy.delete(infoPath);
+        return copy;
+      });
+    },
+    [],
+  );
+
   const runHotUpdate = useCallback(
     async (cfg: AppSettings, force = false) => {
       setSyncing(true);
       setSyncError('');
       try {
-        const res = await checkAndSyncHotUpdate(cfg, force);
+        const [res] = await Promise.all([
+          checkAndSyncHotUpdate(cfg, force),
+          refreshClaims(cfg, session),
+        ]);
         setCatalog(res.catalog);
         setManifest(res.manifest);
         setAllowlist(res.allowlist);
@@ -196,8 +227,13 @@ export default function App() {
         setSyncing(false);
       }
     },
-    [showToast],
+    [showToast, refreshClaims, session],
   );
+
+  // Refresh live claims whenever login session changes
+  useEffect(() => {
+    void refreshClaims(settings, session);
+  }, [settings, session, refreshClaims]);
 
   useEffect(() => {
     let active = true;
@@ -330,6 +366,15 @@ export default function App() {
         const eps = storiesByChapter.get(ch.chapterKey) ?? [];
         if (!eps.some((e) => e.ownerGithubId === uid)) return false;
       }
+      if (statusFilter === 'claimed') {
+        const eps = storiesByChapter.get(ch.chapterKey) ?? [];
+        if (!eps.some((e) => claimsMap.has(e.infoPath))) return false;
+      }
+      if (statusFilter === 'my_claims') {
+        if (!uid) return false;
+        const eps = storiesByChapter.get(ch.chapterKey) ?? [];
+        if (!eps.some((e) => claimsMap.get(e.infoPath)?.claimerGithubId === uid)) return false;
+      }
 
       if (q) {
         const eps = storiesByChapter.get(ch.chapterKey) ?? [];
@@ -368,6 +413,7 @@ export default function App() {
     statusFilter,
     searchQuery,
     sortOrder,
+    claimsMap,
     session,
     storiesByChapter,
   ]);
@@ -995,7 +1041,47 @@ export default function App() {
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {claimsMap.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStatusFilter(statusFilter === 'claimed' ? 'all' : 'claimed')
+                        }
+                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                          statusFilter === 'claimed'
+                            ? 'bg-amber-500 text-white shadow-sm'
+                            : 'ag-glass-pill border border-amber-400/40 text-amber-800 hover:bg-amber-500/15 dark:text-amber-200'
+                        }`}
+                        title="仅看当前有译者认领翻译中的卡片"
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        翻译中 ({claimsMap.size})
+                      </button>
+                    )}
+                    {session && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStatusFilter(statusFilter === 'my_claims' ? 'all' : 'my_claims')
+                        }
+                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                          statusFilter === 'my_claims'
+                            ? 'ag-accent-btn text-white'
+                            : 'ag-glass-pill text-slate-600 hover:bg-white/75 dark:text-slate-300'
+                        }`}
+                        title="仅看我本人已认领的话数"
+                      >
+                        <BookmarkCheck className="h-3.5 w-3.5 text-sky-500" />
+                        我认领的 (
+                        {
+                          Array.from(claimsMap.values()).filter(
+                            (c) => c.claimerGithubId === session.user.id,
+                          ).length
+                        }
+                        )
+                      </button>
+                    )}
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       共 {filteredChapters.length} 组结果
                     </span>
@@ -1060,6 +1146,10 @@ export default function App() {
                       : null;
                     const cardThumbUrl = getCardAssetUrl(ch.thumbPath, settings);
                     const isEventBanner = ch.subCategory === 'event' && Boolean(cardThumbUrl);
+                    const chapterEps = storiesByChapter.get(ch.chapterKey) ?? [];
+                    const chapterClaims = chapterEps
+                      .map((e) => claimsMap.get(e.infoPath))
+                      .filter((c): c is StoryClaimRecord => Boolean(c));
 
                     return (
                       <div
@@ -1161,6 +1251,19 @@ export default function App() {
                                   新卡未译 {ch.untranslatedCount}
                                 </span>
                               )}
+                              {chapterClaims.length > 0 && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-200"
+                                  title={chapterClaims
+                                    .map((c) => `${c.claimerDisplayName} (@${c.claimerLogin})`)
+                                    .join('、')}
+                                >
+                                  <Clock className="h-3 w-3" />
+                                  翻译中 {chapterClaims.length}（
+                                  {chapterClaims[0].claimerDisplayName}
+                                  {chapterClaims.length > 1 ? ' 等' : ''}）
+                                </span>
+                              )}
                               {ch.translators.length > 0 && (
                                 <span className="truncate text-slate-400">
                                   译者：{ch.translators.slice(0, 3).join('、')}
@@ -1254,6 +1357,9 @@ export default function App() {
         settings={settings}
         session={session}
         isAdmin={userIsAdmin}
+        claimsMap={claimsMap}
+        onRequestLogin={() => setAuthModalOpen(true)}
+        onClaimUpdated={handleClaimUpdated}
         onClose={() => setActiveChapterKey(null)}
         onOpenUpload={(stories, title) => {
           setUploadState({ open: true, stories, title, preloadedFile: null });
@@ -1299,6 +1405,7 @@ export default function App() {
         preloadedFile={uploadState.preloadedFile}
         catalogByInfo={catalogByInfo}
         catalogByStoryId={catalogByStoryId}
+        claimsMap={claimsMap}
         session={session}
         settings={settings}
         allowlist={allowlist}
@@ -1319,6 +1426,7 @@ export default function App() {
         session={session}
         isAdmin={userIsAdmin}
         catalogByInfo={catalogByInfo}
+        claimsMap={claimsMap}
         onSubmitEditedCsv={({ name, content, story, title }) => {
           setPreviewState({ open: false, payload: null });
           setUploadState({

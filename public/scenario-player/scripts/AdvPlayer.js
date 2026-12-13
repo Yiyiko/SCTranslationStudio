@@ -126,6 +126,13 @@ class AdvPlayer extends PIXI.utils.EventEmitter {
         if (PIXI.sound) PIXI.sound.volumeAll = clamped;
     }
 
+    replayCurrentVoice() {
+        const cur = this._trackManager ? this._trackManager.currentTrack : null;
+        if (!cur || !cur.voice) return false;
+        this._replayLogVoice(cur.voice);
+        return true;
+    }
+
     patchLineText(lineIndex, nextText) {
         if (!this._trackManager || !Array.isArray(this._trackManager._tracks)) return;
         const tracks = this._trackManager._tracks;

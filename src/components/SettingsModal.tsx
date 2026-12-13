@@ -1,5 +1,25 @@
-import { useState } from 'react';
-import { Monitor, Moon, RefreshCw, Save, Settings, Sparkles, Sun, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  FolderOpen,
+  HardDrive,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Save,
+  Settings,
+  Sparkles,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  clearDesktopAssetCache,
+  formatBytesCompact,
+  getDesktopAssetCacheStats,
+  isDesktopTauri,
+  openDesktopAssetCacheDir,
+  type DesktopAssetCacheStats,
+} from '../lib/desktop-asset-cache';
 import { APP_VERSION, type AppUpdateInfo } from '../lib/updater';
 import type { AppSettings, ThemeMode } from '../types/catalog';
 
@@ -23,8 +43,29 @@ export function SettingsModal({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [checking, setChecking] = useState(false);
   const [updateMsg, setUpdateMsg] = useState('');
+  const [cacheStats, setCacheStats] = useState<DesktopAssetCacheStats | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+  const desktopMode = isDesktopTauri();
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft(settings);
+    if (desktopMode) {
+      void getDesktopAssetCacheStats().then((st) => setCacheStats(st));
+    }
+  }, [open, settings, desktopMode]);
 
   if (!open) return null;
+
+  const handleClearAssetCache = async () => {
+    setClearingCache(true);
+    try {
+      const next = await clearDesktopAssetCache();
+      if (next) setCacheStats(next);
+    } finally {
+      setClearingCache(false);
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,6 +215,62 @@ export function SettingsModal({
               </select>
             </div>
           </div>
+
+          {desktopMode && (
+            <div className="ag-glass space-y-2.5 rounded-2xl p-3.5">
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                <input
+                  type="checkbox"
+                  checked={draft.enableDesktopAssetCache}
+                  onChange={(e) =>
+                    setDraft({ ...draft, enableDesktopAssetCache: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded accent-sky-500"
+                />
+                <HardDrive className="h-4 w-4 text-emerald-500" />
+                启用桌面端演出素材本地缓存（Spine 立绘 / 背景 / 语音自动落盘，重复校对秒开）
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 pl-6 text-[11px] text-slate-500 dark:text-slate-400">
+                <div>
+                  {cacheStats ? (
+                    <span>
+                      已缓存 <strong className="text-slate-800 dark:text-slate-200">{cacheStats.fileCount}</strong> 个文件 ·{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        {formatBytesCompact(cacheStats.totalBytes)}
+                      </strong>
+                      {cacheStats.hitCount + cacheStats.missCount > 0 && (
+                        <>
+                          {' '}
+                          · 本次命中 {cacheStats.hitCount} / 下载 {cacheStats.missCount}
+                        </>
+                      )}
+                    </span>
+                  ) : (
+                    <span>正在读取缓存统计...</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void openDesktopAssetCacheDir()}
+                    className="ag-glass-pill inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-white/75 dark:text-slate-200"
+                  >
+                    <FolderOpen className="h-3 w-3 text-sky-500" />
+                    打开目录
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clearingCache || !cacheStats || cacheStats.fileCount === 0}
+                    onClick={() => void handleClearAssetCache()}
+                    className="ag-glass-pill inline-flex items-center gap-1 rounded-lg border border-rose-400/35 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-500/15 disabled:opacity-40 dark:text-rose-300"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {clearingCache ? '清理中...' : '清空缓存'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">

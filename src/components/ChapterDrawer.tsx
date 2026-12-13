@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BookmarkCheck,
+  BookmarkPlus,
+  BookmarkX,
   Calendar,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   Eye,
@@ -11,11 +15,20 @@ import {
   Hash,
   Image as ImageIcon,
   Loader2,
+  RefreshCw,
   Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import {
+  canClaimStory,
+  canManageClaim,
+  claimStoryOnGitHub,
+  formatRemainingClaimDays,
+  releaseStoryClaimOnGitHub,
+  renewStoryClaimOnGitHub,
+} from '../lib/claims-service';
 import {
   exportChapterTemplatesZip,
   fetchRawTemplateCsv,
@@ -33,6 +46,7 @@ import type {
   AuthSession,
   CatalogChapterGroup,
   CatalogStoryEntry,
+  StoryClaimRecord,
 } from '../types/catalog';
 import { OwnershipBadge, StatusBadge } from './StatusBadge';
 import type { StoryPreviewLaunchPayload } from './StoryPreviewModal';
@@ -43,6 +57,9 @@ interface ChapterDrawerProps {
   settings: AppSettings;
   session: AuthSession | null;
   isAdmin?: boolean;
+  claimsMap?: Map<string, StoryClaimRecord>;
+  onRequestLogin?: () => void;
+  onClaimUpdated?: (infoPath: string, nextClaim: StoryClaimRecord | null) => void;
   onClose: () => void;
   onOpenUpload: (targetStories: CatalogStoryEntry[], contextTitle: string) => void;
   onOpenTxtImport: (story: CatalogStoryEntry) => void;
@@ -57,6 +74,9 @@ export function ChapterDrawer({
   settings,
   session,
   isAdmin = false,
+  claimsMap,
+  onRequestLogin,
+  onClaimUpdated,
   onClose,
   onOpenUpload,
   onOpenTxtImport,
@@ -76,6 +96,7 @@ export function ChapterDrawer({
   const [retractProgress, setRetractProgress] = useState<SubmitProgressEvent | null>(null);
   const [retractError, setRetractError] = useState('');
   const [retractResult, setRetractResult] = useState<SubmissionResult | null>(null);
+  const [claimBusyInfo, setClaimBusyInfo] = useState<string | null>(null);
 
   useEffect(() => {
     setShowFesArt(false);
@@ -124,6 +145,66 @@ export function ChapterDrawer({
       onToast(`导出失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setSingleBusyId(null);
+    }
+  };
+
+  const handleClaimStory = async (story: CatalogStoryEntry) => {
+    if (!session) {
+      onRequestLogin?.();
+      onToast('请先登录 GitHub 后再认领单话');
+      return;
+    }
+    setClaimBusyInfo(story.infoPath);
+    try {
+      const created = await claimStoryOnGitHub({ story, session, settings });
+      onClaimUpdated?.(story.infoPath, created);
+      onToast(`已认领 #${story.part}（有效期 14 天，至 ${created.expiresAt.slice(0, 10)}）`);
+    } catch (e) {
+      onToast(`认领失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setClaimBusyInfo(null);
+    }
+  };
+
+  const handleRenewClaim = async (claim: StoryClaimRecord) => {
+    if (!session) return;
+    setClaimBusyInfo(claim.infoPath);
+    try {
+      const renewed = await renewStoryClaimOnGitHub({ claim, session, settings });
+      onClaimUpdated?.(claim.infoPath, renewed);
+      onToast(`已续期 14 天（新到期日：${renewed.expiresAt.slice(0, 10)}）`);
+    } catch (e) {
+      onToast(`续期失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setClaimBusyInfo(null);
+    }
+  };
+
+  const handleReleaseClaim = async (claim: StoryClaimRecord) => {
+    if (!session) return;
+    const isOwn = claim.claimerGithubId === session.user.id;
+    const ok = window.confirm(
+      isOwn
+        ? `确定取消认领「${claim.title}」吗？取消后其他译者可接力认领。`
+        : `确定以管理员身份释放「${claim.claimerDisplayName}」对「${claim.title}」的认领吗？`,
+    );
+    if (!ok) return;
+    setClaimBusyInfo(claim.infoPath);
+    try {
+      await releaseStoryClaimOnGitHub({
+        claim,
+        session,
+        settings,
+        reason: isOwn
+          ? `由认领译者 @${session.user.login} 主动取消认领。`
+          : `由管理员 @${session.user.login} 释放认领。`,
+      });
+      onClaimUpdated?.(claim.infoPath, null);
+      onToast('已取消认领，该话现可供其他译者认领');
+    } catch (e) {
+      onToast(`取消认领失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setClaimBusyInfo(null);
     }
   };
 
@@ -307,7 +388,15 @@ export function ChapterDrawer({
               </p>
             </div>
           )}
-          {sortedStories.map((story) => (
+          {sortedStories.map((story) => {
+            const activeClaim = claimsMap?.get(story.infoPath) ?? null;
+            const isOwnClaim = Boolean(
+              activeClaim && session && activeClaim.claimerGithubId === session.user.id,
+            );
+            const canClaim = canClaimStory(story, activeClaim, session?.user.id ?? null);
+            const canManage = canManageClaim(activeClaim, session?.user.id ?? null, isAdmin);
+            const claimBusy = claimBusyInfo === story.infoPath;
+            return (
             <div
               key={story.infoPath}
               className="ag-glass-card rounded-2xl p-4"
@@ -341,6 +430,39 @@ export function ChapterDrawer({
                       </strong>
                     </span>
                   </div>
+                  {activeClaim && (
+                    <div
+                      className={`mt-2 flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                        isOwnClaim
+                          ? 'border-sky-400/40 bg-sky-500/10 text-sky-800 dark:text-sky-200'
+                          : 'border-amber-400/45 bg-amber-500/12 text-amber-900 dark:text-amber-200'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1 font-semibold">
+                        {isOwnClaim ? (
+                          <BookmarkCheck className="h-3.5 w-3.5 text-sky-500" />
+                        ) : (
+                          <Clock className="h-3.5 w-3.5 text-amber-500" />
+                        )}
+                        {isOwnClaim
+                          ? '你已认领本话翻译中'
+                          : `译者「${activeClaim.claimerDisplayName}」翻译中`}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-80">
+                        {formatRemainingClaimDays(activeClaim.expiresAt)} · 至{' '}
+                        {activeClaim.expiresAt.slice(0, 10)}
+                      </span>
+                      <a
+                        href={activeClaim.issueUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 font-semibold underline hover:opacity-80"
+                      >
+                        #{activeClaim.issueNumber}
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    </div>
+                  )}
                   <div
                     className="mt-1.5 truncate font-mono text-[11px] text-slate-400"
                     title={story.suggestedPath}
@@ -398,6 +520,46 @@ export function ChapterDrawer({
                     <Upload className="h-3.5 w-3.5" />
                     上传单话
                   </button>
+                  {canClaim && (
+                    <button
+                      type="button"
+                      disabled={claimBusy}
+                      onClick={() => void handleClaimStory(story)}
+                      className="ag-glass-pill inline-flex items-center justify-center gap-1 rounded-xl border border-amber-400/45 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/15 disabled:opacity-45 dark:text-amber-200"
+                      title="认领此话（有效期 14 天，提醒其他译者防撞车）"
+                    >
+                      {claimBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <BookmarkPlus className="h-3.5 w-3.5" />
+                      )}
+                      认领此话
+                    </button>
+                  )}
+                  {activeClaim && canManage && session && (
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        disabled={claimBusy}
+                        onClick={() => void handleRenewClaim(activeClaim)}
+                        className="ag-glass-pill inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-sky-400/40 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-500/15 disabled:opacity-45 dark:text-sky-300"
+                        title="将本话认领有效期重置为未来 14 天"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        续期
+                      </button>
+                      <button
+                        type="button"
+                        disabled={claimBusy}
+                        onClick={() => void handleReleaseClaim(activeClaim)}
+                        className="ag-glass-pill inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-300/60 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-rose-500/10 hover:text-rose-600 disabled:opacity-45 dark:border-white/15 dark:text-slate-300"
+                        title="取消认领并释放给其他译者"
+                      >
+                        <BookmarkX className="h-3 w-3" />
+                        释放
+                      </button>
+                    </div>
+                  )}
                   {canRetractStory(story, session?.user.id ?? null, isAdmin) && (
                     <button
                       type="button"
@@ -417,7 +579,8 @@ export function ChapterDrawer({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

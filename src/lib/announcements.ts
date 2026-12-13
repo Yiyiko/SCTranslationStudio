@@ -8,15 +8,28 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.5.1';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.6.0';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-13',
+    title: '协作与录屏大升级：单话认领防撞车、演出录屏工具条、术语校对提示 & 桌面端本地缓存',
+    badge: 'NEW',
+    summary:
+      '本版本面向译者多人协作、视频组录屏与高频校对场景全面升级：新增云端单话认领与防撞车提醒、演出模式一键录屏/重播语音工具条、内置 283 术语与角色语癖校对提示，以及桌面端本地磁盘素材缓存。',
+    highlights: [
+      '📌 单话认领 / 防撞车机制：在卡片抽屉内可一键「认领此话」（默认 14 天，支持一键续期与释放，译文合入或到期由云端自动释放）；他人认领期间在主列表、预览器与上传页醒目提醒防撞车，并新增「翻译中」「我认领的」快速筛选。',
+      '🎬 演出录屏与语音快捷工具：完整演出控制条新增「重播语音」「绿幕 (F2)」「隐立绘 (F3)」「隐UI (F4)」「复位 (F1)」显式按钮，并与画布内快捷键双向同步。',
+      '📖 实时编辑术语与角色语癖提示：内置基于 ShinyColors-zh 的 283 专属误译检测与译名参考（支持一键替换与添加本机自定义词条），侧边栏新增「术语」筛选与问题句连跳。',
+      '💾 桌面端演出素材本地缓存（Tauri）：Windows 客户端默认启用本机回环磁盘缓存，Spine 立绘、背景、音频与剧情 JSON 自动落盘，重复校对同一章节秒级加载，可在设置中查看占用、打开目录或一键清理。',
+    ],
+  },
+  {
     version: '1.5.1',
     date: '2026-12-13',
     title: '预览体验打磨：统一游戏原版圆体字体、补齐剩余角色头像 & 演出全屏播放',
-    badge: 'NEW',
     summary:
       '对 v1.5.0 的预览与演出体验进行集中打磨：快速模式与完整演出模式现已统一使用与游戏汉化插件一致的圆体/黑体字体，补齐叶月、天井社长与联动角色头像，并为完整演出模式新增一键全屏播放。',
     highlights: [
