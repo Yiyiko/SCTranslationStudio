@@ -33,6 +33,17 @@ const CORE_CREDITS: readonly CoreCreditItem[] = [
       '打造「闪耀色彩剧情工坊」，提供演出播放器高 DPI 清晰度渲染、立绘淡出顺序与选项点击修复、S 卡静态演出图回退，以及新剧情更新监听与官服资源采集优化思路。',
   },
   {
+    name: '煉金術式',
+    badge: '剧情工坊 · AGPLv3 协议提出',
+    role: 'ShinyScenarioWorkshop 开源仓库与 AGPLv3 规范提出者',
+    detail:
+      '维护「闪耀色彩剧情工坊」开源仓库（1Lianjinshushi/ShinyScenarioWorkshop），并提出采用 GNU AGPL-3.0-only 开源协议规范，推动演出播放器衍生改进在社区内透明共享与合规传承。',
+    link: {
+      label: 'GitHub: 1Lianjinshushi/ShinyScenarioWorkshop',
+      href: 'https://github.com/1Lianjinshushi/ShinyScenarioWorkshop',
+    },
+  },
+  {
     name: 'STARY（AsaHikari）',
     badge: '播放器原作者 · 监听联合贡献',
     role: 'AsaHikari/ShinyScenarioViewer 原作者',
@@ -245,9 +256,9 @@ export function ContributorsModal({
               开源许可与免责声明
             </div>
             <p className="leading-relaxed">
-              内置 Web ADV 演出播放器及其高画质/离线导出补丁衍生自{' '}
+              内置 Web ADV 演出播放器及其画质/兼容性补丁衍生自{' '}
               <strong>STARY（AsaHikari）/ShinyScenarioViewer</strong> 与{' '}
-              <strong>ミナカゼ / 闪耀色彩剧情工坊（Shiny Scenario Workshop）</strong>，遵循 <strong>GNU AGPL-3.0-only</strong> 协议；浏览器端 MP4 封装使用{' '}
+              <strong>ミナカゼ &amp; 煉金術式 / 闪耀色彩剧情工坊（1Lianjinshushi/ShinyScenarioWorkshop）</strong>，遵循由煉金術式提出采用的 <strong>GNU AGPL-3.0-only</strong> 开源协议；部分前端组件使用{' '}
               <code>mp4-muxer</code>（MIT）。本项目为非官方粉丝汉化协作工具，与 Bandai Namco Entertainment 及原游戏服务无关，游戏名称、图像、音频及剧本文本版权均归原权利方所有。
             </p>
           </section>
