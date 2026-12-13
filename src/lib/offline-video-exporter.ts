@@ -185,6 +185,8 @@ export async function runOfflineScenarioExport(
     let settled = false;
     let muxer: Muxer<ArrayBufferTarget> | null = null;
     let muxerTarget: ArrayBufferTarget | null = null;
+    let lastVideoTs = -1;
+    let lastAudioTs = -1;
 
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
@@ -248,17 +250,21 @@ export async function runOfflineScenarioExport(
 
       if (msg.type === 'sczh:export:initMuxer') {
         if (!msg.assOnly) {
+          lastVideoTs = -1;
+          lastAudioTs = -1;
           muxerTarget = new ArrayBufferTarget();
+          const audioMuxCodec = msg.audioMuxCodec === 'opus' ? 'opus' : 'aac';
           muxer = new Muxer({
             target: muxerTarget,
             video: {
               codec: 'avc',
               width: Number(msg.width) || preset.width,
               height: Number(msg.height) || preset.height,
+              frameRate: Number(msg.fps) || preset.fps,
             },
             audio: msg.hasAudioTrack
               ? {
-                  codec: 'aac',
+                  codec: audioMuxCodec,
                   numberOfChannels: Number(msg.channels) || 2,
                   sampleRate: Number(msg.sampleRate) || 48000,
                 }
@@ -279,11 +285,15 @@ export async function runOfflineScenarioExport(
             codedHeight?: number;
             description?: ArrayBuffer;
           } | null;
+          const frameDur = Math.round(1_000_000 / preset.fps);
+          let ts = Number(msg.timestamp) || 0;
+          if (ts <= lastVideoTs) ts = lastVideoTs + frameDur;
+          lastVideoTs = ts;
           muxer.addVideoChunkRaw(
             new Uint8Array(data),
             msg.chunkType === 'key' ? 'key' : 'delta',
-            Number(msg.timestamp) || 0,
-            Number(msg.duration) || Math.round(1_000_000 / preset.fps),
+            ts,
+            Number(msg.duration) || frameDur,
             dc ? { decoderConfig: dc } : undefined,
           );
         } catch (err) {
@@ -301,10 +311,13 @@ export async function runOfflineScenarioExport(
             numberOfChannels: number;
             description?: ArrayBuffer;
           } | null;
+          let ts = Number(msg.timestamp) || 0;
+          if (ts <= lastAudioTs) ts = lastAudioTs + 1000;
+          lastAudioTs = ts;
           muxer.addAudioChunkRaw(
             new Uint8Array(data),
             msg.chunkType === 'key' ? 'key' : 'delta',
-            Number(msg.timestamp) || 0,
+            ts,
             Number(msg.duration) || 0,
             dc ? { decoderConfig: dc } : undefined,
           );

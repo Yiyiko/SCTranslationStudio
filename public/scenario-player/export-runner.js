@@ -121,10 +121,10 @@
             throw new Error('当前浏览器不支持 WebCodecs VideoEncoder，请使用 Edge / Chrome 或桌面端进行视频导出（或切换为「极速仅导出 ASS 字幕」）。');
         }
         const codecs = fps >= 60
-            ? ['avc1.64002a', 'avc1.4d002a', 'avc1.640028', 'avc1.42e028']
+            ? ['avc1.64002a', 'avc1.4d002a', 'avc1.42e02a', 'avc1.640028', 'avc1.42e028']
             : width >= 1920
                 ? ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']
-                : ['avc1.4d001f', 'avc1.64001f', 'avc1.42e01f'];
+                : ['avc1.42e01f', 'avc1.4d001f', 'avc1.64001f'];
         const accelList = ['no-preference', 'prefer-hardware', 'prefer-software'];
         for (const codec of codecs) {
             for (const hardwareAcceleration of accelList) {
@@ -135,12 +135,14 @@
                     bitrate,
                     framerate: fps,
                     hardwareAcceleration,
+                    // 'realtime' disables H.264 B-frame reordering so chunk DTS/PTS stay strictly monotonic for mp4-muxer
+                    latencyMode: 'realtime',
                     avc: { format: 'avc' },
                 };
                 try {
                     const res = await VideoEncoder.isConfigSupported(candidate);
                     if (res && res.supported) {
-                        return res.config || candidate;
+                        return Object.assign({}, res.config || candidate, { latencyMode: 'realtime' });
                     }
                 } catch (_) {}
             }
@@ -152,16 +154,22 @@
         if (typeof AudioEncoder !== 'function' || typeof AudioData !== 'function') {
             return null;
         }
-        for (const codec of ['mp4a.40.2']) {
+        const candidates = [
+            { codec: 'mp4a.40.2', muxCodec: 'aac', bitrate: 192000 },
+            { codec: 'opus', muxCodec: 'opus', bitrate: 160000 },
+        ];
+        for (const item of candidates) {
             const candidate = {
-                codec,
+                codec: item.codec,
                 sampleRate,
                 numberOfChannels: channels,
-                bitrate: 192000,
+                bitrate: item.bitrate,
             };
             try {
                 const res = await AudioEncoder.isConfigSupported(candidate);
-                if (res && res.supported) return res.config || candidate;
+                if (res && res.supported) {
+                    return { config: res.config || candidate, muxCodec: item.muxCodec };
+                }
             } catch (_) {}
         }
         return null;
@@ -211,7 +219,9 @@
         try {
             emitProgress('preparing', 2, '正在准备离线渲染引擎与字体...');
 
-            const targetAudioConfig = assOnly ? null : await selectAudioEncoderConfig(48000, 2);
+            const targetAudioSelection = assOnly ? null : await selectAudioEncoderConfig(48000, 2);
+            const targetAudioConfig = targetAudioSelection ? targetAudioSelection.config : null;
+            const targetAudioMuxCodec = targetAudioSelection ? targetAudioSelection.muxCodec : null;
             const targetVideoConfig = assOnly ? null : await selectVideoEncoderConfig(width, height, fps, bitrate);
 
             // Tell parent muxer what tracks to expect BEFORE encoding begins
@@ -222,6 +232,7 @@
                 height,
                 fps,
                 hasAudioTrack: Boolean(targetAudioConfig),
+                audioMuxCodec: targetAudioMuxCodec || 'aac',
                 sampleRate: 48000,
                 channels: 2,
             });
@@ -803,7 +814,7 @@
                 if (cancelled) throw new Error('用户已取消导出');
 
                 if (targetAudioConfig) {
-                    emitProgress('encoding_audio', 91, '正在编码 AAC 立体声音轨...');
+                    emitProgress('encoding_audio', 91, `正在编码 ${String(targetAudioMuxCodec || 'aac').toUpperCase()} 立体声音轨...`);
                     let audioErr = null;
                     audioEncoder = new AudioEncoder({
                         output(chunk, metadata) {
