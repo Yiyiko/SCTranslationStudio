@@ -8,15 +8,27 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.5.0';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.5.1';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.5.1',
+    date: '2026-12-13',
+    title: '预览体验打磨：统一游戏原版圆体字体、补齐剩余角色头像 & 演出全屏播放',
+    badge: 'NEW',
+    summary:
+      '对 v1.5.0 的预览与演出体验进行集中打磨：快速模式与完整演出模式现已统一使用与游戏汉化插件一致的圆体/黑体字体，补齐叶月、天井社长与联动角色头像，并为完整演出模式新增一键全屏播放。',
+    highlights: [
+      '🔤 统一游戏圆体字体：快速预览与完整演出模式统一加载 ShinyColors-zh 同款 yuanti.woff2 / heiti.woff2（带 jsDelivr 兜底），人名栏与对话正文字体与游戏内完全一致。',
+      '🖼️ 补齐全部剩余角色头像：新增七草叶月、天井努（社长剪影）以及【我推的孩子】联动 4 人（露比、有马加奈、MEM啾、黑川茜）头像，快速模式与卡片浏览不再缺图。',
+      '🖥️ 完整演出模式支持全屏播放：播放控制栏新增「全屏 / 退出全屏」按钮，全屏观看时按 Esc 优先退出全屏而不会误关预览弹窗。',
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-13',
     title: '预览器重磅升级：新增「完整演出」播放模式（PixiJS + Spine 动态立绘与全音频）',
-    badge: 'NEW',
     summary:
       '现在可以在工作台预览窗口一键切换「快速校对」与「完整演出」双模式！演出模式直接按游戏前端逻辑渲染 Spine 立绘动作/表情、背景转场、BGM/SE/语音与圆体对话框，并支持边看演出边改译文。',
     highlights: [
