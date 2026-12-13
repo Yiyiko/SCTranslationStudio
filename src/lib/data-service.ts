@@ -360,6 +360,30 @@ export function normalizeWhisperTrackList(
     );
 }
 
+export async function fetchWhisperCardIndex(
+  settings: AppSettings,
+  bustCache = false,
+): Promise<Set<string>> {
+  const origin = resolveAssetGatewayOrigin(settings);
+  if (!origin) return new Set();
+  const qs = bustCache ? `?t=${Date.now()}` : '';
+  try {
+    const resp = await fetch(`${origin}/api/whisper/index${qs}`, {
+      cache: bustCache ? 'no-store' : 'default',
+    });
+    if (!resp.ok) return new Set();
+    const data = (await resp.json()) as { supportIdolIds?: unknown };
+    if (!Array.isArray(data.supportIdolIds)) return new Set();
+    return new Set(
+      data.supportIdolIds
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^\d{6,12}$/.test(id)),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 export async function fetchWhisperVoicesForCard(
   supportIdolId: string | null | undefined,
   settings: AppSettings,

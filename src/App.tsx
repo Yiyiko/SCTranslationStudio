@@ -13,6 +13,7 @@ import {
   FileText,
   Github,
   Hash,
+  Headphones,
   Loader2,
   LogOut,
   Megaphone,
@@ -48,6 +49,7 @@ import { fetchClaimsMap } from './lib/claims-service';
 import {
   checkAndSyncHotUpdate,
   exportChapterTemplatesZip,
+  fetchWhisperCardIndex,
   getCardAssetUrl,
   getPortraitUrl,
   getRemotePortraitUrl,
@@ -74,16 +76,28 @@ import type {
 } from './types/catalog';
 
 type StatusFilter = 'all' | 'ai_only' | 'need_work' | 'human_full' | 'mine' | 'claimed' | 'my_claims';
+type SubCategoryTabKey = 'all' | StorySubCategory | 'whisper';
 
-const SUB_CATEGORY_TABS: Array<{ key: 'all' | StorySubCategory; label: string }> = [
+const HIDE_EMPTY_CHAPTERS_KEY = 'sczh-studio-hide-empty-chapters';
+
+const SUB_CATEGORY_TABS: Array<{ key: SubCategoryTabKey; label: string }> = [
   { key: 'all', label: '全部分类' },
   { key: 'p_card', label: 'P卡剧情' },
   { key: 's_card', label: 'S卡剧情' },
+  { key: 'whisper', label: '耳语语音' },
   { key: 'produce_arc', label: '培育主线' },
   { key: 'event', label: '活动剧情' },
   { key: 'special', label: '特别剧情' },
   { key: 'daily_misc', label: '日常与杂项' },
 ];
+
+function loadHideEmptyChaptersPreference(): boolean {
+  try {
+    return localStorage.getItem(HIDE_EMPTY_CHAPTERS_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
@@ -92,6 +106,7 @@ export default function App() {
   const [manifest, setManifest] = useState<RepoManifest | null>(null);
   const [allowlist, setAllowlist] = useState<AllowlistConfig | null>(null);
   const [claimsMap, setClaimsMap] = useState<Map<string, StoryClaimRecord>>(() => new Map());
+  const [whisperCardIds, setWhisperCardIds] = useState<Set<string>>(() => new Set());
   const [syncing, setSyncing] = useState(true);
   const [syncError, setSyncError] = useState('');
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
@@ -100,7 +115,10 @@ export default function App() {
   // 4-Level Navigation State (imas-story style: Unit -> Idol -> SubCategory & Chronological Timeline -> Drawer)
   const [selectedUnitId, setSelectedUnitId] = useState<string>('all');
   const [selectedCharId, setSelectedCharId] = useState<string>('all');
-  const [subCategory, setSubCategory] = useState<'all' | StorySubCategory>('all');
+  const [subCategory, setSubCategory] = useState<SubCategoryTabKey>('all');
+  const [hideEmptyChapters, setHideEmptyChapters] = useState<boolean>(() =>
+    loadHideEmptyChaptersPreference(),
+  );
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -203,13 +221,15 @@ export default function App() {
       setSyncing(true);
       setSyncError('');
       try {
-        const [res] = await Promise.all([
+        const [res, , whisperIds] = await Promise.all([
           checkAndSyncHotUpdate(cfg, force),
           refreshClaims(cfg, session),
+          fetchWhisperCardIndex(cfg, force),
         ]);
         setCatalog(res.catalog);
         setManifest(res.manifest);
         setAllowlist(res.allowlist);
+        setWhisperCardIds(whisperIds);
         if (res.updatedFromRemote) {
           const delta =
             res.previousStoryCount !== null
@@ -230,10 +250,20 @@ export default function App() {
     [showToast, refreshClaims, session],
   );
 
-  // Refresh live claims whenever login session changes
+  // Refresh live claims & whisper card index whenever settings/login change
   useEffect(() => {
     void refreshClaims(settings, session);
   }, [settings, session, refreshClaims]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchWhisperCardIndex(settings, false).then((ids) => {
+      if (active) setWhisperCardIds(ids);
+    });
+    return () => {
+      active = false;
+    };
+  }, [settings]);
 
   useEffect(() => {
     let active = true;
@@ -334,6 +364,18 @@ export default function App() {
     });
   }, [catalog, selectedUnitId, selectedCharId]);
 
+  const whisperTabCount = useMemo(() => {
+    if (!catalog || whisperCardIds.size === 0) return 0;
+    let count = 0;
+    for (const ch of catalog.chapters) {
+      if (selectedUnitId !== 'all' && ch.unitId !== selectedUnitId) continue;
+      if (selectedCharId === '__unit_events__') continue;
+      if (selectedCharId !== 'all' && ch.charId !== selectedCharId) continue;
+      if (ch.cardCode && whisperCardIds.has(ch.cardCode)) count += 1;
+    }
+    return count;
+  }, [catalog, selectedUnitId, selectedCharId, whisperCardIds]);
+
   // Filtered & chronologically sorted chapters (supports 10-digit cardCode search + JP/ZH alias search)
   const filteredChapters = useMemo(() => {
     if (!catalog) return [];
@@ -346,7 +388,12 @@ export default function App() {
       if (selectedCharId !== 'all' && selectedCharId !== '__unit_events__' && ch.charId !== selectedCharId) {
         return false;
       }
-      if (subCategory !== 'all' && ch.subCategory !== subCategory) return false;
+      if (subCategory === 'whisper') {
+        if (!ch.cardCode || !whisperCardIds.has(ch.cardCode)) return false;
+      } else {
+        if (subCategory !== 'all' && ch.subCategory !== subCategory) return false;
+        if (hideEmptyChapters && (ch.totalStories === 0 || ch.isPlaceholder)) return false;
+      }
       if (selectedYear !== 'all' && ch.year !== selectedYear) return false;
 
       if (statusFilter === 'ai_only' && ch.aiOnlyCount === 0) return false;
@@ -409,6 +456,8 @@ export default function App() {
     selectedUnitId,
     selectedCharId,
     subCategory,
+    hideEmptyChapters,
+    whisperCardIds,
     selectedYear,
     statusFilter,
     searchQuery,
@@ -1022,23 +1071,37 @@ export default function App() {
               <div className="space-y-3 border-b border-slate-200/60 px-5 py-4 dark:border-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {SUB_CATEGORY_TABS.map((t) => (
-                      <button
-                        key={t.key}
-                        type="button"
-                        onClick={() => {
-                          setSubCategory(t.key);
-                          setVisibleLimit(60);
-                        }}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                          subCategory === t.key
-                            ? 'ag-accent-btn text-white'
-                            : 'ag-glass-pill text-slate-600 hover:bg-white/75 dark:text-slate-300 dark:hover:bg-white/15'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                    {SUB_CATEGORY_TABS.map((t) => {
+                      const isWhisperTab = t.key === 'whisper';
+                      return (
+                        <button
+                          key={t.key}
+                          type="button"
+                          onClick={() => {
+                            setSubCategory(t.key);
+                            if (isWhisperTab) setStatusFilter('all');
+                            setVisibleLimit(60);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                            subCategory === t.key
+                              ? isWhisperTab
+                                ? 'bg-fuchsia-600 text-white shadow-sm'
+                                : 'ag-accent-btn text-white'
+                              : isWhisperTab
+                                ? 'ag-glass-pill border border-fuchsia-400/40 text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300'
+                                : 'ag-glass-pill text-slate-600 hover:bg-white/75 dark:text-slate-300 dark:hover:bg-white/15'
+                          }`}
+                        >
+                          {isWhisperTab && <Headphones className="h-3.5 w-3.5" />}
+                          {t.label}
+                          {isWhisperTab && whisperTabCount > 0 && (
+                            <span className="font-mono text-[10px] opacity-85">
+                              ({whisperTabCount})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1081,6 +1144,31 @@ export default function App() {
                         }
                         )
                       </button>
+                    )}
+                    {subCategory !== 'whisper' && (
+                      <label
+                        className="ag-glass-pill inline-flex cursor-pointer select-none items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-white/75 dark:text-slate-300 dark:hover:bg-white/15"
+                        title="默认隐藏无剧情脚本的占位卡片；耳语语音专属 S 卡请直接切换到「耳语语音」栏查看"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={hideEmptyChapters}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setHideEmptyChapters(next);
+                            try {
+                              localStorage.setItem(
+                                HIDE_EMPTY_CHAPTERS_KEY,
+                                next ? 'true' : 'false',
+                              );
+                            } catch {
+                              // Ignore storage restriction
+                            }
+                          }}
+                          className="h-3.5 w-3.5 rounded accent-sky-500"
+                        />
+                        隐藏无剧情卡
+                      </label>
                     )}
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       共 {filteredChapters.length} 组结果
@@ -1146,6 +1234,7 @@ export default function App() {
                       : null;
                     const cardThumbUrl = getCardAssetUrl(ch.thumbPath, settings);
                     const isEventBanner = ch.subCategory === 'event' && Boolean(cardThumbUrl);
+                    const hasWhisperAudio = Boolean(ch.cardCode && whisperCardIds.has(ch.cardCode));
                     const chapterEps = storiesByChapter.get(ch.chapterKey) ?? [];
                     const chapterClaims = chapterEps
                       .map((e) => claimsMap.get(e.infoPath))
@@ -1211,6 +1300,12 @@ export default function App() {
                                   {ch.cardCode}
                                 </span>
                               )}
+                              {hasWhisperAudio && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-fuchsia-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-700 dark:text-fuchsia-300">
+                                  <Headphones className="h-2.5 w-2.5" />
+                                  耳语语音
+                                </span>
+                              )}
                               {ch.charNameJp && (
                                 <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                                   {ch.charNameJp}
@@ -1224,9 +1319,15 @@ export default function App() {
 
                             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                               {ch.isPlaceholder ? (
-                                <span className="inline-flex items-center gap-1 rounded bg-slate-500/12 px-1.5 py-0.5 font-medium text-slate-600 dark:text-slate-300">
-                                  卡片占位 · 暂无剧情脚本（可看卡图 / 待补充）
-                                </span>
+                                hasWhisperAudio ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-fuchsia-500/12 px-1.5 py-0.5 font-medium text-fuchsia-700 dark:text-fuchsia-300">
+                                    已收录 S 卡耳语语音 · 点开抽屉在线试听 / 下载
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded bg-slate-500/12 px-1.5 py-0.5 font-medium text-slate-600 dark:text-slate-300">
+                                    卡片占位 · 暂无剧情脚本（可看卡图 / 待补充）
+                                  </span>
+                                )
                               ) : (
                                 <span>共 {ch.totalStories} 话</span>
                               )}

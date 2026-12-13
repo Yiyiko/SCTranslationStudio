@@ -8,15 +8,27 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.6.3';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.6.4';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.6.4',
+    date: '2026-12-13',
+    title: '新增独立「耳语语音」分类栏 & 默认隐藏无剧情占位卡开关',
+    badge: 'NEW',
+    summary:
+      '工作台主列表现已单开「耳语语音」专属分类栏，自动汇总自有 R2 网关已入库的全部耳语 S 卡；同时新增默认勾选的「隐藏无剧情卡」筛选项，让常规剧情浏览更清爽聚焦。',
+    highlights: [
+      '🎧 分类栏新增「耳语语音」专属入口并实时显示已收录卡数，点开任意卡片即可直接在线听与下载全部官服轨目。',
+      '🙈 筛选栏新增「隐藏无剧情卡」复选框（默认勾选并记忆偏好），常规分类自动过滤占位空卡；随时取消勾选即可查看全部卡片。',
+      '🔄 同步升级 ShinyColors-zh v0.3.29 全量耳语检索采集，一键补全所有偶像的耳语语音与日文轨名。',
+    ],
+  },
+  {
     version: '1.6.3',
     date: '2026-12-13',
     title: '新增 S 卡耳语语音（Whisper Voice）抽屉流式播放与下载',
-    badge: 'NEW',
     summary:
       '全面打通 S 卡耳语语音采集与播放链路：通过 ShinyColors-zh v0.3.27 游戏内免 Cookie 直采上传至自有 R2 后，工作台打开对应 S 卡详情抽屉即可直接在线试听、连播与下载原始 .m4a 音轨。',
     highlights: [
