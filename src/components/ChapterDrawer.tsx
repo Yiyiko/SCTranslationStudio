@@ -50,6 +50,7 @@ import type {
 } from '../types/catalog';
 import { OwnershipBadge, StatusBadge } from './StatusBadge';
 import type { StoryPreviewLaunchPayload } from './StoryPreviewModal';
+import { WhisperVoiceSection } from './WhisperVoiceSection';
 
 interface ChapterDrawerProps {
   chapter: CatalogChapterGroup | null;
@@ -89,6 +90,7 @@ export function ChapterDrawer({
   const [singleBusyId, setSingleBusyId] = useState<string | null>(null);
   const [showFesArt, setShowFesArt] = useState(false);
   const [artFailed, setArtFailed] = useState(false);
+  const [whisperTrackCount, setWhisperTrackCount] = useState(0);
 
   // Self-retraction confirmation modal state
   const [retractTarget, setRetractTarget] = useState<CatalogStoryEntry | null>(null);
@@ -101,6 +103,7 @@ export function ChapterDrawer({
   useEffect(() => {
     setShowFesArt(false);
     setArtFailed(false);
+    setWhisperTrackCount(0);
     setRetractTarget(null);
     setRetractBusy(false);
     setRetractProgress(null);
@@ -378,13 +381,23 @@ export function ChapterDrawer({
 
         {/* Episode List */}
         <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+          <WhisperVoiceSection
+            chapter={chapter}
+            settings={settings}
+            onTracksLoaded={setWhisperTrackCount}
+            onToast={onToast}
+          />
           {sortedStories.length === 0 && (
             <div className="ag-glass rounded-2xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                该卡片目前为占位记录（sc-viewer 暂未收录剧情脚本或游戏内无卡面剧情）
+                {whisperTrackCount > 0
+                  ? '该卡为耳语语音专属 S 卡（无额外文字卡面剧情，可直接播放上方耳语音频）'
+                  : '该卡片目前为占位记录（sc-viewer 暂未收录剧情脚本或游戏内无卡面剧情）'}
               </p>
               <p className="mt-1.5 leading-relaxed">
-                每日北京时间 11:30 系统会自动复查同步；若你已在游戏内通过 ShinyColors-zh 脚本导出了该卡剧情 CSV，也可直接点击上方「提交本卡译文」上传。
+                {whisperTrackCount > 0
+                  ? '如需补充或更新耳语音频，可在游戏内通过 ShinyColors-zh「一键直采」进度窗的定向采耳语功能上传至自有 R2。'
+                  : '每日北京时间 11:30 系统会自动复查同步；若你已在游戏内通过 ShinyColors-zh 脚本导出了该卡剧情 CSV，也可直接点击上方「提交本卡译文」上传。'}
               </p>
             </div>
           )}

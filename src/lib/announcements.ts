@@ -8,15 +8,27 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.6.2';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.6.3';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.6.3',
+    date: '2026-12-13',
+    title: '新增 S 卡耳语语音（Whisper Voice）抽屉流式播放与下载',
+    badge: 'NEW',
+    summary:
+      '全面打通 S 卡耳语语音采集与播放链路：通过 ShinyColors-zh v0.3.27 游戏内免 Cookie 直采上传至自有 R2 后，工作台打开对应 S 卡详情抽屉即可直接在线试听、连播与下载原始 .m4a 音轨。',
+    highlights: [
+      '🎧 S 卡详情抽屉新增「耳语语音 · Whisper Voice」播放器，基于自有 R2 网关 Range 206 分段传输，流畅拖动进度条、支持自动连播下一轨与单轨 .m4a 下载。',
+      '🔇 普通无耳语语音的 S 卡自动隐藏该区域，零界面干扰；对无文字剧情的耳语专属 S 卡给出专属提示。',
+      '🔗 配套 ShinyColors-zh v0.3.27「一键直采」窗口支持全自动补采新 S 卡耳语、按 supportIdolId 定向采集与游戏清单耳语卡检测。',
+    ],
+  },
+  {
     version: '1.6.2',
     date: '2026-12-13',
     title: '全面切换自有高速资源网关（assets.283-studio.org · Cloudflare R2）',
-    badge: 'NEW',
     summary:
       '工作台卡图源、演出素材源与每日新卡同步现已全面切换至自有 Cloudflare R2 资源网关（assets.283-studio.org），支持官服直采新卡图与剧情 JSON、自动归档与全球 CDN 加速，彻底告别第三方依赖。',
     highlights: [

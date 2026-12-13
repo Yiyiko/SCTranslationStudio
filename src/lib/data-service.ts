@@ -8,6 +8,8 @@ import type {
   CatalogStoryEntry,
   GitHubUser,
   RepoManifest,
+  WhisperVoiceListResponse,
+  WhisperVoiceTrack,
 } from '../types/catalog';
 import { ensureDesktopAssetCacheProxy } from './desktop-asset-cache';
 import { normalizeStoryCsv, parseStoryCsvInfo } from './lint-core';
@@ -308,6 +310,76 @@ export function getCardAssetUrl(relPath: string | null | undefined, settings: Ap
   if (/^https?:\/\//i.test(relPath)) return relPath;
   const base = (settings.cardArtBaseUrl || DEFAULT_SETTINGS.cardArtBaseUrl).replace(/\/+$/, '');
   return `${base}/${relPath.replace(/^\/+/, '')}`;
+}
+
+/**
+ * Derives the self-hosted asset gateway origin (e.g. `https://assets.283-studio.org`)
+ * from `performanceAssetBaseUrl` or `cardArtBaseUrl`. Returns null for third-party mirrors
+ * that do not expose `/api/whisper/:id`.
+ */
+export function resolveAssetGatewayOrigin(settings: AppSettings): string | null {
+  const candidates = [
+    settings.performanceAssetBaseUrl,
+    settings.cardArtBaseUrl,
+    DEFAULT_SETTINGS.performanceAssetBaseUrl,
+  ];
+  for (const raw of candidates) {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.hostname.toLowerCase().includes('sc-viewer.top')) continue;
+      return parsed.origin;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export function normalizeWhisperTrackList(
+  payload: Partial<WhisperVoiceListResponse> | null | undefined,
+  gatewayOrigin: string,
+): WhisperVoiceTrack[] {
+  if (!payload || !Array.isArray(payload.tracks)) return [];
+  const origin = gatewayOrigin.replace(/\/+$/, '');
+  return payload.tracks
+    .filter(
+      (t): t is WhisperVoiceTrack =>
+        Boolean(t && typeof t.filename === 'string' && typeof t.url === 'string' && t.url.length > 0),
+    )
+    .map((t) => ({
+      ...t,
+      url: /^https?:\/\//i.test(t.url) ? t.url : `${origin}/${t.url.replace(/^\/+/, '')}`,
+      title: (t.title || t.filename.replace(/\.[^.]+$/, '')).trim(),
+      size: Number.isFinite(t.size) ? t.size : 0,
+      contentType: t.contentType || 'audio/mp4',
+    }))
+    .sort((a, b) =>
+      a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' }),
+    );
+}
+
+export async function fetchWhisperVoicesForCard(
+  supportIdolId: string | null | undefined,
+  settings: AppSettings,
+  bustCache = false,
+): Promise<WhisperVoiceTrack[]> {
+  const cleanId = (supportIdolId || '').trim();
+  if (!/^\d{6,12}$/.test(cleanId)) return [];
+  const origin = resolveAssetGatewayOrigin(settings);
+  if (!origin) return [];
+  const qs = bustCache ? `?t=${Date.now()}` : '';
+  try {
+    const resp = await fetch(`${origin}/api/whisper/${encodeURIComponent(cleanId)}${qs}`, {
+      cache: bustCache ? 'no-store' : 'default',
+    });
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as Partial<WhisperVoiceListResponse>;
+    return normalizeWhisperTrackList(data, origin);
+  } catch {
+    return [];
+  }
 }
 
 export function encodeRepoRelPath(relPath: string): string {

@@ -182,6 +182,24 @@ export interface ClaimsIndex {
   claims: Record<string, StoryClaimRecord>;
 }
 
+export interface WhisperVoiceTrack {
+  filename: string;
+  relPath: string;
+  url: string;
+  size: number;
+  contentType: string;
+  title: string;
+  uploadedAt?: string;
+}
+
+export interface WhisperVoiceListResponse {
+  ok: boolean;
+  supportIdolId: string;
+  count: number;
+  totalBytes: number;
+  tracks: WhisperVoiceTrack[];
+}
+
 export interface AppSettings {
   dataRepoOwner: string;
   dataRepoName: string;
