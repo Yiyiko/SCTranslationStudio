@@ -32,6 +32,7 @@ import {
 import { AdminWhitelistModal } from './components/AdminWhitelistModal';
 import { AnnouncementModal } from './components/AnnouncementModal';
 import { AuthModal } from './components/AuthModal';
+import { BatchVideoExportModal } from './components/BatchVideoExportModal';
 import { ChapterDrawer } from './components/ChapterDrawer';
 import { ContributorsModal } from './components/ContributorsModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -151,6 +152,11 @@ export default function App() {
     open: boolean;
     payload: StoryPreviewLaunchPayload | null;
   }>({ open: false, payload: null });
+  const [batchVideoExportState, setBatchVideoExportState] = useState<{
+    open: boolean;
+    chapter: CatalogChapterGroup | null;
+    stories: CatalogStoryEntry[];
+  }>({ open: false, chapter: null, stories: [] });
   const [quickZipKey, setQuickZipKey] = useState<string | null>(null);
 
   const latestAnnouncement = STUDIO_ANNOUNCEMENTS[0];
@@ -1468,6 +1474,8 @@ export default function App() {
       <ChapterDrawer
         chapter={activeChapter}
         stories={activeChapter ? (storiesByChapter.get(activeChapter.chapterKey) ?? []) : []}
+        allChapters={catalog?.chapters ?? []}
+        storiesByChapter={storiesByChapter}
         settings={settings}
         session={session}
         isAdmin={userIsAdmin}
@@ -1483,6 +1491,9 @@ export default function App() {
         }}
         onOpenPreview={(payload) => {
           setPreviewState({ open: true, payload });
+        }}
+        onOpenBatchVideoExport={(chapter, stories) => {
+          setBatchVideoExportState({ open: true, chapter, stories });
         }}
         onRetractedRefresh={() => runHotUpdate(settings, true)}
         onToast={showToast}
@@ -1550,7 +1561,26 @@ export default function App() {
             preloadedFile: { name, content },
           });
         }}
+        onOpenBatchVideoExport={(chapterKey) => {
+          const ch = catalog?.chapters.find((c) => c.chapterKey === chapterKey) ?? null;
+          if (!ch) return;
+          const eps = storiesByChapter.get(ch.chapterKey) ?? [];
+          setBatchVideoExportState({ open: true, chapter: ch, stories: eps });
+        }}
         onClose={() => setPreviewState({ open: false, payload: null })}
+        onToast={showToast}
+      />
+
+      <BatchVideoExportModal
+        open={batchVideoExportState.open}
+        anchorChapter={batchVideoExportState.chapter}
+        anchorStories={batchVideoExportState.stories}
+        allChapters={catalog?.chapters ?? []}
+        storiesByChapter={storiesByChapter}
+        settings={settings}
+        session={session}
+        isAdmin={userIsAdmin}
+        onClose={() => setBatchVideoExportState({ open: false, chapter: null, stories: [] })}
         onToast={showToast}
       />
 

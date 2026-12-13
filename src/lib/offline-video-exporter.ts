@@ -96,41 +96,94 @@ export interface OfflineExportResult {
 }
 
 export interface VideoExportPermission {
+  /** Whether exporting Chinese translation (stage CN / zh & bilingual ASS) is allowed. */
   allowed: boolean;
+  /** Explicit alias of `allowed` for Chinese translation export. */
+  allowChineseTrans: boolean;
+  /** Original Japanese raw video & blank-timeline ASS export is openly available to everyone. */
+  allowJapaneseRaw: boolean;
   reason: string;
 }
 
+export type StoryExportSourceKind = 'local' | 'human' | 'ai' | 'template' | null | undefined;
+
+export function isAiTranslatedStory(
+  story: CatalogStoryEntry | null,
+  sourceKind?: StoryExportSourceKind,
+): boolean {
+  if (sourceKind === 'ai') return true;
+  if (sourceKind === 'local') return false;
+  if (!story) return false;
+  return story.status === 'ai_only' || story.ownershipSource === 'ai';
+}
+
 /**
- * Video & ASS export is restricted to the story's own uploader (`ownerGithubId === session.user.id`)
- * or project administrators to protect translator attribution and video-recording rights.
+ * Video & ASS export rules:
+ * 1. Original Japanese raw video (`stageLanguage: 'ja'`) and blank-timeline ASS are open to all users.
+ * 2. AI-translated Chinese text is temporarily disallowed for export (even for admins).
+ * 3. Human-translated Chinese text is restricted to the story's own uploader (`ownerGithubId === session.user.id`)
+ *    or project administrators to protect translator attribution and video-recording rights.
  */
 export function evaluateVideoExportPermission(params: {
   story: CatalogStoryEntry | null;
   session: AuthSession | null | undefined;
   isAdmin: boolean;
+  sourceKind?: StoryExportSourceKind;
 }): VideoExportPermission {
-  const { story, session, isAdmin } = params;
+  const { story, session, isAdmin, sourceKind } = params;
+  if (isAiTranslatedStory(story, sourceKind)) {
+    return {
+      allowed: false,
+      allowChineseTrans: false,
+      allowJapaneseRaw: true,
+      reason: 'AI 翻译暂不支持导出中文译文（可直接导出日文原版视频或空白时间轴）',
+    };
+  }
+  if (story && story.status === 'untranslated' && sourceKind !== 'local') {
+    return {
+      allowed: false,
+      allowChineseTrans: false,
+      allowJapaneseRaw: true,
+      reason: '该话暂无人工中文译文（可直接导出日文原版视频或空白时间轴）',
+    };
+  }
   if (!session) {
     return {
       allowed: false,
-      reason: '请先登录 GitHub：视频导出仅限该话译文上传者本人或管理员使用',
+      allowChineseTrans: false,
+      allowJapaneseRaw: true,
+      reason: '中文译文导出仅限上传者本人或管理员（未登录也可直接导出日文原版视频）',
     };
   }
   if (isAdmin) {
-    return { allowed: true, reason: '管理员权限' };
+    return {
+      allowed: true,
+      allowChineseTrans: true,
+      allowJapaneseRaw: true,
+      reason: '管理员权限（支持中文译文与日文原版导出）',
+    };
   }
   if (story && story.ownerGithubId !== null && story.ownerGithubId === session.user.id) {
-    return { allowed: true, reason: '该话译文上传者本人' };
+    return {
+      allowed: true,
+      allowChineseTrans: true,
+      allowJapaneseRaw: true,
+      reason: '该话译文上传者本人（支持中文译文与日文原版导出）',
+    };
   }
   if (story?.translator && story.ownershipSource !== 'ai') {
     return {
       allowed: false,
-      reason: `为保护译者权益，视频导出仅限译文上传者「${story.translator}」本人或管理员使用`,
+      allowChineseTrans: false,
+      allowJapaneseRaw: true,
+      reason: `为保护译者权益，中文译文导出仅限上传者「${story.translator}」本人或管理员（可直接导出日文原版视频）`,
     };
   }
   return {
     allowed: false,
-    reason: '视频导出仅限该话译文上传者本人或管理员使用（上传你翻译的译文后即可解锁导出）',
+    allowChineseTrans: false,
+    allowJapaneseRaw: true,
+    reason: '中文译文导出仅限该话译文上传者本人或管理员（当前可直接导出日文原版视频）',
   };
 }
 

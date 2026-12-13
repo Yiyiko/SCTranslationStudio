@@ -5,6 +5,7 @@ class EffectLayer {
     constructor() {
         this._container = new PIXI.Container();
         this._effectMap = new Map();
+        this._activeTweens = new Set();
     }
 
     get stageObj() { return this._container; }
@@ -29,7 +30,26 @@ class EffectLayer {
         return this._playEffect(effect, value, effectSpeed);
     }
 
+    endEffect() {
+        const tweens = Array.from(this._activeTweens);
+        this._activeTweens.clear();
+        tweens.forEach(t => {
+            try {
+                if (t && typeof t.progress === 'function') t.progress(1);
+                else if (t && typeof t.seek === 'function') t.seek(t.duration());
+                if (t && typeof t.kill === 'function') t.kill();
+            } catch (_) {}
+        });
+    }
+
     reset() {
+        const tweens = Array.from(this._activeTweens);
+        this._activeTweens.clear();
+        tweens.forEach(t => {
+            try {
+                if (t && typeof t.kill === 'function') t.kill();
+            } catch (_) {}
+        });
         this._container.removeChildren();
         this._effectMap.clear();
     }
@@ -86,8 +106,28 @@ class EffectLayer {
         if (!tweenJobs.length) return Promise.resolve();
 
         return new Promise(resolve => {
-            tweenJobs[tweenJobs.length - 1].props.onComplete = () => resolve();
-            tweenJobs.forEach(job => this._startTween(tweener, job.target, duration, job.props));
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                resolve();
+            };
+            const started = [];
+            tweenJobs.forEach((job, idx) => {
+                const isLast = idx === tweenJobs.length - 1;
+                const propsWithDone = { ...job.props };
+                let tweenRef = null;
+                propsWithDone.onComplete = () => {
+                    if (tweenRef) this._activeTweens.delete(tweenRef);
+                    if (isLast) finish();
+                };
+                tweenRef = this._startTween(tweener, job.target, duration, propsWithDone);
+                if (tweenRef) {
+                    this._activeTweens.add(tweenRef);
+                    started.push(tweenRef);
+                }
+            });
+            if (!started.length) finish();
         });
     }
 

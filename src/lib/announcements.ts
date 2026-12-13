@@ -8,15 +8,28 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.7.1';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.7.2';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.7.2',
+    date: '2026-12-13',
+    title: '关联卡与小节批量直出视频、日文原版全员开放 & 演出回退零闪乱',
+    badge: 'NEW',
+    summary:
+      '重做演出模式切句/回退状态折叠逻辑彻底消除「切上一句」画面闪乱；新增关联卡与小节剧情批量离线导出 MP4/ASS 队列；直接开放日文原版视频导出，同时明确中文译文导出暂不支持 AI 翻译。',
+    highlights: [
+      '⚡ 演出模式回退零闪乱：点击「上一句」或侧边栏跳句改为单帧同步折叠前置状态，补齐 EffectLayer 渐变清理，不再闪现前置场景与残余黑屏。',
+      '📚 关联卡与小节批量导视频：在卡片抽屉与预览页新增「批量导视频」入口，自动关联同期活动卡/同日卡池卡，支持逐话串行离屏直出、Chrome/Edge 本地文件夹直写防爆内存与 ASS 合集一键打包。',
+      '🇯🇵 原文日语视频直接开放：无需登录或本人权限，任意剧情均支持直接离线直出日文原版 MP4、纯净无框画面与空白时间轴 ASS。',
+      '🔒 中文译文导出规范：AI 翻译剧情暂不支持中文译文导出（含管理员）；人工中文译文继续保持仅限上传者本人与管理员导出。',
+    ],
+  },
+  {
     version: '1.7.1',
     date: '2026-12-13',
     title: '新增「致谢与贡献」独立页面 & 修复离线 MP4 导出兼容性',
-    badge: 'NEW',
     summary:
       '顶栏新增「致谢与贡献」页面，清晰标注核心技术与资料贡献者（ミナカゼ、STARY/AsaHikari、有机物、迷糊、biuuu）及社区译者名录；同步修复 H.264 B 帧时间戳重排问题并为 Firefox 增加 Opus 音轨直封装支持。',
     highlights: [

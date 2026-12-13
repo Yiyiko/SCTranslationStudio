@@ -33,6 +33,8 @@ interface VideoExportModalProps {
   fileStem: string;
   lines: readonly MergeableTranslationLine[];
   settings: AppSettings;
+  allowChineseTrans: boolean;
+  chineseRestrictReason?: string;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
@@ -49,6 +51,8 @@ export function VideoExportModal({
   fileStem,
   lines,
   settings,
+  allowChineseTrans,
+  chineseRestrictReason,
   onClose,
   onToast,
 }: VideoExportModalProps) {
@@ -57,9 +61,13 @@ export function VideoExportModal({
     caps.video ? 'mp4_and_ass' : 'ass_only',
   );
   const [presetKey, setPresetKey] = useState<VideoExportPresetKey>('1080p60');
-  const [stageLanguage, setStageLanguage] = useState<VideoStageLanguage>('cn');
+  const [stageLanguage, setStageLanguage] = useState<VideoStageLanguage>(
+    allowChineseTrans ? 'cn' : 'ja',
+  );
   const [hideDialogueBox, setHideDialogueBox] = useState(false);
-  const [subtitleMode, setSubtitleMode] = useState<AssSubtitleMode>('zh');
+  const [subtitleMode, setSubtitleMode] = useState<AssSubtitleMode>(
+    allowChineseTrans ? 'zh' : 'blank',
+  );
   const [useCharacterColors, setUseCharacterColors] = useState(true);
 
   const [busy, setBusy] = useState(false);
@@ -73,7 +81,14 @@ export function VideoExportModal({
     setErrorMsg('');
     setResult(null);
     setProgress(null);
-  }, [open, infoPath]);
+    if (!allowChineseTrans) {
+      setStageLanguage('ja');
+      setSubtitleMode('blank');
+    } else {
+      setStageLanguage('cn');
+      setSubtitleMode('zh');
+    }
+  }, [open, infoPath, allowChineseTrans]);
 
   useEffect(() => {
     return () => {
@@ -95,18 +110,24 @@ export function VideoExportModal({
     setResult(null);
     setProgress({ phase: 'starting', progress: 0, detail: '正在启动离屏确定性渲染...' });
 
+    const effectiveStageLanguage: VideoStageLanguage = allowChineseTrans ? stageLanguage : 'ja';
+    const effectiveSubtitleMode: AssSubtitleMode = allowChineseTrans ? subtitleMode : 'blank';
+    const safeLines = allowChineseTrans
+      ? lines
+      : lines.map((line) => ({ ...line, trans: '' }));
+
     try {
       const res = await runOfflineScenarioExport({
         infoPath,
         title,
         fileStem,
-        lines,
+        lines: safeLines,
         settings,
         targetMode,
         presetKey,
-        stageLanguage,
+        stageLanguage: effectiveStageLanguage,
         hideDialogueBox,
-        subtitleMode,
+        subtitleMode: effectiveSubtitleMode,
         useCharacterColors,
         signal: ctrl.signal,
         onProgress: setProgress,
@@ -167,6 +188,19 @@ export function VideoExportModal({
 
         {/* Scrollable Body */}
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4 text-xs">
+          {!allowChineseTrans && (
+            <div className="flex items-start gap-2 rounded-2xl border border-sky-400/45 bg-sky-500/10 p-3 text-sky-900 dark:text-sky-100">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+              <div>
+                <div className="font-semibold">当前开放「日文原版视频 / 纯净无框 / 空白时间轴 ASS」直接导出</div>
+                <div className="mt-0.5 opacity-85">
+                  {chineseRestrictReason ||
+                    '中文译文画面与中文字幕仅限该话人工译文上传者本人或管理员导出（AI 翻译暂不支持）。'}
+                </div>
+              </div>
+            </div>
+          )}
+
           {!caps.video && (
             <div className="flex items-start gap-2 rounded-2xl border border-amber-400/45 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -247,14 +281,15 @@ export function VideoExportModal({
                 </div>
                 <div className="flex gap-1.5">
                   {[
-                    { key: 'cn' as const, label: '中文译文' },
-                    { key: 'ja' as const, label: '日文原版' },
+                    { key: 'cn' as const, label: '中文译文', locked: !allowChineseTrans },
+                    { key: 'ja' as const, label: '日文原版', locked: false },
                   ].map((item) => (
                     <button
                       key={item.key}
                       type="button"
-                      disabled={busy || hideDialogueBox}
+                      disabled={busy || hideDialogueBox || item.locked}
                       onClick={() => setStageLanguage(item.key)}
+                      title={item.locked ? chineseRestrictReason : undefined}
                       className={`flex-1 rounded-xl px-2.5 py-1.5 font-semibold transition disabled:opacity-40 ${
                         stageLanguage === item.key && !hideDialogueBox
                           ? 'ag-accent-btn text-white'
@@ -306,16 +341,17 @@ export function VideoExportModal({
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { key: 'zh' as const, label: '中文译文' },
-                  { key: 'bilingual' as const, label: '中日双语' },
-                  { key: 'blank' as const, label: '空白时间轴' },
+                  { key: 'zh' as const, label: '中文译文', locked: !allowChineseTrans },
+                  { key: 'bilingual' as const, label: '中日双语', locked: !allowChineseTrans },
+                  { key: 'blank' as const, label: '空白时间轴', locked: false },
                 ].map((m) => (
                   <button
                     key={m.key}
                     type="button"
-                    disabled={busy}
+                    disabled={busy || m.locked}
                     onClick={() => setSubtitleMode(m.key)}
-                    className={`rounded-xl px-2.5 py-1.5 font-semibold transition ${
+                    title={m.locked ? chineseRestrictReason : undefined}
+                    className={`rounded-xl px-2.5 py-1.5 font-semibold transition disabled:opacity-40 ${
                       subtitleMode === m.key
                         ? 'bg-fuchsia-600 text-white shadow-sm'
                         : 'ag-glass-pill text-slate-600 hover:bg-white/80 dark:text-slate-300'

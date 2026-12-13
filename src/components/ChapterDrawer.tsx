@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -14,6 +14,7 @@ import {
   FileText,
   Hash,
   Image as ImageIcon,
+  Layers,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -41,6 +42,8 @@ import {
   type SubmissionResult,
   type SubmitProgressEvent,
 } from '../lib/github-submit';
+import { evaluateVideoExportPermission } from '../lib/offline-video-exporter';
+import { findRelatedChapters } from '../lib/related-chapters';
 import type {
   AppSettings,
   AuthSession,
@@ -55,6 +58,8 @@ import { WhisperVoiceSection } from './WhisperVoiceSection';
 interface ChapterDrawerProps {
   chapter: CatalogChapterGroup | null;
   stories: CatalogStoryEntry[];
+  allChapters?: readonly CatalogChapterGroup[];
+  storiesByChapter?: ReadonlyMap<string, readonly CatalogStoryEntry[]>;
   settings: AppSettings;
   session: AuthSession | null;
   isAdmin?: boolean;
@@ -65,6 +70,7 @@ interface ChapterDrawerProps {
   onOpenUpload: (targetStories: CatalogStoryEntry[], contextTitle: string) => void;
   onOpenTxtImport: (story: CatalogStoryEntry) => void;
   onOpenPreview: (payload: StoryPreviewLaunchPayload) => void;
+  onOpenBatchVideoExport?: (chapter: CatalogChapterGroup, stories: CatalogStoryEntry[]) => void;
   onRetractedRefresh?: () => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -72,6 +78,8 @@ interface ChapterDrawerProps {
 export function ChapterDrawer({
   chapter,
   stories,
+  allChapters = [],
+  storiesByChapter,
   settings,
   session,
   isAdmin = false,
@@ -82,6 +90,7 @@ export function ChapterDrawer({
   onOpenUpload,
   onOpenTxtImport,
   onOpenPreview,
+  onOpenBatchVideoExport,
   onRetractedRefresh,
   onToast,
 }: ChapterDrawerProps) {
@@ -110,6 +119,36 @@ export function ChapterDrawer({
     setRetractError('');
     setRetractResult(null);
   }, [chapter?.chapterKey]);
+
+  const batchExportSummary = useMemo(() => {
+    if (!chapter) return { eligibleCount: 0, relatedCount: 0, reason: '' };
+    const ownEligible = stories.filter(
+      (s) => evaluateVideoExportPermission({ story: s, session, isAdmin }).allowed,
+    ).length;
+    const relatedMatches =
+      storiesByChapter && allChapters.length > 0
+        ? findRelatedChapters(chapter, allChapters, storiesByChapter, 12)
+        : [];
+    let relatedEligible = 0;
+    for (const m of relatedMatches) {
+      const eps = storiesByChapter?.get(m.chapter.chapterKey) ?? [];
+      relatedEligible += eps.filter(
+        (s) => evaluateVideoExportPermission({ story: s, session, isAdmin }).allowed,
+      ).length;
+    }
+    const eligibleCount = ownEligible + relatedEligible;
+    let reason = '';
+    if (eligibleCount === 0) {
+      if (!session) {
+        reason = '请先登录 GitHub：批量视频导出仅限人工译文上传者本人或管理员使用';
+      } else if (stories.some((s) => s.status === 'ai_only' || s.ownershipSource === 'ai')) {
+        reason = '本卡暂无可导出的人工译文（AI 翻译剧情暂不支持视频导出，且非本人译文不可导出）';
+      } else {
+        reason = '本卡及关联卡暂无你可导出的人工译文（仅限译文上传者本人或管理员使用）';
+      }
+    }
+    return { eligibleCount, relatedCount: relatedMatches.length, reason };
+  }, [chapter, stories, allChapters, storiesByChapter, session, isAdmin]);
 
   if (!chapter) return null;
 
@@ -352,6 +391,26 @@ export function ChapterDrawer({
                 >
                   <Eye className="h-3.5 w-3.5" />
                   整卡预览
+                </button>
+              )}
+              {sortedStories.length > 0 && onOpenBatchVideoExport && (
+                <button
+                  type="button"
+                  onClick={() => onOpenBatchVideoExport(chapter, sortedStories)}
+                  className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/45 px-3.5 py-2 text-xs font-semibold text-fuchsia-700 transition hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
+                  title={
+                    batchExportSummary.eligibleCount > 0
+                      ? `批量离线直出本卡小节及同期关联卡视频 / ASS 字幕（其中 ${batchExportSummary.eligibleCount} 话可导出中文译文，全部小节均支持日文原版直出${batchExportSummary.relatedCount > 0 ? `，含 ${batchExportSummary.relatedCount} 张关联卡/章节` : ''}）`
+                      : `批量离线直出本卡小节及同期关联卡日文原版视频（${batchExportSummary.reason}）`
+                  }
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  批量导视频
+                  {batchExportSummary.eligibleCount > 0 && (
+                    <span className="rounded-md bg-fuchsia-500/15 px-1.5 py-0.5 font-mono text-[10px]">
+                      {batchExportSummary.eligibleCount}
+                    </span>
+                  )}
                 </button>
               )}
               <button

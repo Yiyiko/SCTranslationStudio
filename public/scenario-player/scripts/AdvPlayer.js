@@ -156,11 +156,12 @@ class AdvPlayer extends PIXI.utils.EventEmitter {
     seekToTrack(targetIndex) {
         if (!this._trackManager || !Array.isArray(this._trackManager._tracks)) return;
         const tracks = this._trackManager._tracks;
+        if (!tracks.length) return;
         const clamped = Math.max(0, Math.min(tracks.length - 1, Number(targetIndex) || 0));
         const current = this._trackManager._current;
         if (clamped === current && this._seekTargetTrack === -1) return;
 
-        // Cancel any active timers / audio before seeking
+        // Cancel any active timers / audio / deferred tasks before seeking
         this._detachVoiceEndListener();
         this._detachCurrentVoiceEndHandler();
         this._schedule.cancelAll();
@@ -171,8 +172,14 @@ class AdvPlayer extends PIXI.utils.EventEmitter {
         this._currentVoiceIsLooping = false;
         this._currentVoiceKeepActive = false;
         this._selectList.reset();
+        this._isMoviePlaying = false;
+        this._instantStillAfterMovie = false;
 
-        if (clamped < current) {
+        const isBackward = clamped < current;
+        let startIdx = 0;
+        const seekBgmState = { bgm: null, changed: false };
+
+        if (isBackward) {
             this._bgLayer.reset();
             if (this._middleFgLayer.reset) this._middleFgLayer.reset();
             if (this._fgLayer.reset) this._fgLayer.reset();
@@ -183,20 +190,132 @@ class AdvPlayer extends PIXI.utils.EventEmitter {
             this._scenarioPlayer.reset();
             this._soundController.removeAll();
             this._trackManager = new TrackManager(tracks);
-            this._seekTargetTrack = clamped;
-            if (clamped === 0) {
-                this._finishSeekMode();
-                this._playTrack(this._trackManager.currentTrack);
-                return;
-            }
-            this._enterSeekMode();
-            this._playTrack(this._trackManager.currentTrack);
-            return;
+            startIdx = 0;
+        } else {
+            this._endAllLayerEffects();
+            startIdx = Math.max(0, current + 1);
         }
 
+        // Synchronously fold all intermediate tracks [startIdx .. clamped - 1]
+        // without rendering intermediate frames, animations, voices, or movies.
         this._seekTargetTrack = clamped;
         this._enterSeekMode();
-        this._forward();
+        let idx = startIdx;
+        let guard = 0;
+        const maxSteps = tracks.length + 16;
+        while (idx < clamped && guard < maxSteps) {
+            guard += 1;
+            const tr = tracks[idx];
+            if (tr) {
+                this._applyTrackForSeek(tr, seekBgmState);
+                if (tr.nextLabel !== undefined && !tr.select && tr.command !== 'conditional_jump') {
+                    const dest = tracks.findIndex(item => item && item.label === tr.nextLabel);
+                    if (dest > idx && dest <= clamped) {
+                        idx = dest;
+                        continue;
+                    }
+                }
+            }
+            idx += 1;
+        }
+
+        // Land cleanly on target track in a single frame
+        this._trackManager._current = clamped;
+        this._trackManager._nextLabel = null;
+        this._endAllLayerEffects();
+        this._finishSeekMode();
+
+        const targetTrack = this._trackManager.currentTrack;
+        if (seekBgmState.changed && !(targetTrack && targetTrack.bgm)) {
+            if (seekBgmState.bgm) {
+                this._soundController.control('bgm', seekBgmState.bgm, 0);
+            } else if (!isBackward) {
+                this._soundController.control('bgm', 'off', 0);
+            }
+        }
+
+        if (targetTrack) {
+            this._playTrack(targetTrack);
+        }
+    }
+
+    _endAllLayerEffects() {
+        [this._bgLayer, this._middleFgLayer, this._fgLayer, this._effectLayer, this._characterStage]
+            .forEach(layer => {
+                if (layer && typeof layer.endEffect === 'function') layer.endEffect();
+                else if (layer && typeof layer.endEffects === 'function') layer.endEffects();
+            });
+    }
+
+    _applyTrackForSeek(e, seekBgmState) {
+        if (!e) return;
+        const {
+            speaker, text, textCtrl, textFrame,
+            bg, bgEffect,
+            middleFg, middleFgEffect,
+            fg, fgEffect,
+            bgm,
+            charStill, stillCtrl, still,
+            charSpine, charLabel, charPosition, charScale,
+            charAnim1, charAnim2, charAnim3, charAnim4, charAnim5,
+            charAnim1Loop, charAnim2Loop, charAnim3Loop, charAnim4Loop, charAnim5Loop,
+            charEffect,
+            effectLabel, effectTarget, effectValue,
+        } = e;
+
+        this._scenarioPlayer.applyTextControl();
+        if (speaker !== undefined) this._scenarioPlayer.controlSpeaker(speaker);
+        if (text) {
+            this._scenarioPlayer.setTextControl(textCtrl || 'p');
+            if (textCtrl === 'r') {
+                this._scenarioPlayer.replaceDisplayedText(text);
+            }
+        } else if (textCtrl) {
+            this._scenarioPlayer.setTextControl(textCtrl);
+        }
+        if (textFrame !== undefined) this._scenarioPlayer.controlFrame(textFrame);
+
+        if (bg !== undefined) {
+            this._bgLayer.control(bg, bgEffect, 0, 10000);
+            if (this._bgLayer.endEffect) this._bgLayer.endEffect();
+        }
+        if (middleFg !== undefined) {
+            this._middleFgLayer.control(middleFg, middleFgEffect, 0, 10000);
+            if (this._middleFgLayer.endEffect) this._middleFgLayer.endEffect();
+        }
+        if (fg !== undefined) {
+            this._fgLayer.control(fg, fgEffect, 0, 10000);
+            if (this._fgLayer.endEffect) this._fgLayer.endEffect();
+        }
+
+        if (charStill !== undefined) this._stillLayer.control(charStill, { instant: true });
+        if (still     !== undefined) this._stillLayer.control(still, { instant: true });
+        if (stillCtrl !== undefined) this._stillLayer.control(stillCtrl, { instant: true });
+
+        if (bgm) {
+            seekBgmState.changed = true;
+            seekBgmState.bgm = (bgm === 'off' || bgm === 'fade_out' || bgm === 'stop') ? null : bgm;
+        }
+
+        if (charSpine || charLabel) {
+            this._characterStage.control({
+                asset: charSpine, label: charLabel,
+                position: charPosition, scale: charScale,
+                anim1: charAnim1, anim2: charAnim2, anim3: charAnim3, anim4: charAnim4, anim5: charAnim5,
+                anim1Loop: charAnim1Loop, anim2Loop: charAnim2Loop, anim3Loop: charAnim3Loop,
+                anim4Loop: charAnim4Loop, anim5Loop: charAnim5Loop,
+                lipAnim: null, lipAnimDuration: undefined,
+                lipMarks: null, keepsLipAnimation: false,
+                voiceObj: null,
+                effect: charEffect, effectSpeed: 10000,
+            });
+            if (this._characterStage.endEffects) this._characterStage.endEffects();
+        }
+
+        if (effectValue) {
+            this._effectLayer.control(effectLabel, effectTarget, effectValue, 10000);
+            if (this._effectLayer.endEffect) this._effectLayer.endEffect();
+        }
     }
 
     _enterSeekMode() {

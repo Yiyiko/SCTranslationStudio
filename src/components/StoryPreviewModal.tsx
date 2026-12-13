@@ -10,6 +10,7 @@ import {
   FileUp,
   History,
   Image as ImageIcon,
+  Layers,
   Loader2,
   Pause,
   PencilLine,
@@ -117,6 +118,7 @@ interface StoryPreviewModalProps {
   catalogByInfo?: Map<string, CatalogStoryEntry>;
   claimsMap?: Map<string, StoryClaimRecord>;
   onSubmitEditedCsv?: (payload: EditedStorySubmitPayload) => void;
+  onOpenBatchVideoExport?: (chapterKey: string) => void;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
@@ -147,6 +149,7 @@ export function StoryPreviewModal({
   catalogByInfo,
   claimsMap,
   onSubmitEditedCsv,
+  onOpenBatchVideoExport,
   onClose,
   onToast,
 }: StoryPreviewModalProps) {
@@ -465,8 +468,9 @@ export function StoryPreviewModal({
         story: resolvedCatalogStory,
         session,
         isAdmin,
+        sourceKind,
       }),
-    [resolvedCatalogStory, session, isAdmin],
+    [resolvedCatalogStory, session, isAdmin, sourceKind],
   );
 
   // Instant 0ms live current line: overlays editorDoc's immediate `trans` onto parsed line
@@ -978,26 +982,33 @@ export function StoryPreviewModal({
               <button
                 type="button"
                 onClick={() => {
-                  if (!videoExportPermission.allowed) {
-                    onToast(videoExportPermission.reason);
-                    return;
-                  }
                   setAutoPlaying(false);
                   setVideoExportOpen(true);
                 }}
-                className={`ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                  videoExportPermission.allowed
-                    ? 'border-fuchsia-400/45 text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300'
-                    : 'border-slate-300/60 text-slate-400 opacity-70 hover:opacity-90 dark:border-white/15 dark:text-slate-400'
-                }`}
+                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/45 px-3 py-1.5 text-xs font-semibold text-fuchsia-700 transition hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
                 title={
-                  videoExportPermission.allowed
-                    ? '无 OBS 后台离线直出 1080p MP4 视频与 Aegisub .ass 字幕'
-                    : videoExportPermission.reason
+                  videoExportPermission.allowChineseTrans
+                    ? '无 OBS 后台离线直出 1080p MP4 视频（中文/日文）与 Aegisub .ass 字幕'
+                    : `无 OBS 后台离线直出日文原版 MP4 / 空白轴 ASS（${videoExportPermission.reason}）`
                 }
               >
                 <Video className="h-3.5 w-3.5" />
-                直出 MP4 / ASS
+                {videoExportPermission.allowChineseTrans ? '直出 MP4 / ASS' : '直出日文 MP4'}
+              </button>
+            )}
+
+            {onOpenBatchVideoExport && resolvedCatalogStory?.chapterKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoPlaying(false);
+                  onOpenBatchVideoExport(resolvedCatalogStory.chapterKey);
+                }}
+                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/35 px-2.5 py-1.5 text-xs font-semibold text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
+                title="打开本卡小节与同期关联卡的批量视频 / ASS 离线导出队列（日文原版直接开放）"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                批量导视频
               </button>
             )}
 
@@ -1197,14 +1208,10 @@ export function StoryPreviewModal({
                         setStageMode('quick');
                         if (reason) onToast(reason);
                       }}
-                      onOpenVideoExport={
-                        videoExportPermission.allowed
-                          ? () => {
-                              setAutoPlaying(false);
-                              setVideoExportOpen(true);
-                            }
-                          : undefined
-                      }
+                      onOpenVideoExport={() => {
+                        setAutoPlaying(false);
+                        setVideoExportOpen(true);
+                      }}
                     />
                   ) : (
                   <div
@@ -1652,7 +1659,7 @@ export function StoryPreviewModal({
       </div>
 
       <VideoExportModal
-        open={videoExportOpen && videoExportPermission.allowed}
+        open={videoExportOpen}
         infoPath={resolvedInfoPath}
         title={payload.title}
         fileStem={
@@ -1662,6 +1669,8 @@ export function StoryPreviewModal({
         }
         lines={editorDoc?.lines ?? []}
         settings={settings}
+        allowChineseTrans={videoExportPermission.allowChineseTrans}
+        chineseRestrictReason={videoExportPermission.reason}
         onClose={() => setVideoExportOpen(false)}
         onToast={onToast}
       />
