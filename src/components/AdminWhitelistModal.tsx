@@ -11,9 +11,11 @@ import {
   Sparkles,
   Trash2,
   UserPlus,
+  Video,
   X,
 } from 'lucide-react';
 import { saveCachedAllowlist } from '../lib/data-service';
+import { isVideoExportOwner } from '../lib/offline-video-exporter';
 import {
   fetchAllowlistFromGitHubMain,
   lookupGitHubUserByLogin,
@@ -43,6 +45,8 @@ interface AdminWhitelistModalProps {
   settings: AppSettings;
   currentAllowlist: AllowlistConfig | null;
   onAllowlistUpdated: (next: AllowlistConfig) => void;
+  adminVideoExportEnabled: boolean;
+  onToggleAdminVideoExport: (next: boolean) => void;
   onToast: (msg: string) => void;
 }
 
@@ -53,6 +57,8 @@ export function AdminWhitelistModal({
   settings,
   currentAllowlist,
   onAllowlistUpdated,
+  adminVideoExportEnabled,
+  onToggleAdminVideoExport,
   onToast,
 }: AdminWhitelistModalProps) {
   const [config, setConfig] = useState<AllowlistConfig | null>(currentAllowlist);
@@ -370,6 +376,52 @@ export function AdminWhitelistModal({
 
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          {/* Primary Owner Private Video Export Switch (Hidden from all non-owner accounts) */}
+          {isVideoExportOwner(session) && (
+            <div className="ag-glass space-y-2.5 rounded-2xl border border-fuchsia-400/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Video className="h-4 w-4 text-fuchsia-500" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    站长私有工具：离线视频 / ASS 导出
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      adminVideoExportEnabled
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {adminVideoExportEnabled ? '已对本人启用' : '已隐藏（默认）'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !adminVideoExportEnabled;
+                    onToggleAdminVideoExport(next);
+                    onToast(
+                      next
+                        ? '已为你本人开启离线视频 / ASS 导出入口（仅当前设备生效）'
+                        : '已关闭并隐藏离线视频 / ASS 导出入口',
+                    );
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                    adminVideoExportEnabled
+                      ? 'bg-fuchsia-600 text-white shadow hover:bg-fuchsia-700'
+                      : 'ag-glass-pill text-slate-700 hover:bg-white/80 dark:text-slate-200'
+                  }`}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  {adminVideoExportEnabled ? '关闭导出功能' : '开启导出功能'}
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                仅站长账号（<code className="font-mono">@{session.user.login}</code>）可见此开关。普通用户及其他管理员界面完全不展示任何视频导出按钮；开启后可在剧情抽屉与预览页使用单话及关联卡批量直出。
+              </p>
+            </div>
+          )}
+
           {/* Manual Sync to ShinyColors-zh Game Plugin */}
           <div className="ag-glass space-y-3 rounded-2xl p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

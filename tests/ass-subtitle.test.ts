@@ -5,7 +5,10 @@ import {
   generateAssSubtitle,
   hexRgbToAssBgr,
 } from '../src/lib/ass-subtitle';
-import { evaluateVideoExportPermission } from '../src/lib/offline-video-exporter';
+import {
+  evaluateVideoExportPermission,
+  isVideoExportOwner,
+} from '../src/lib/offline-video-exporter';
 import { findRelatedChapters } from '../src/lib/related-chapters';
 import type { AuthSession, CatalogChapterGroup, CatalogStoryEntry } from '../src/types/catalog';
 
@@ -52,49 +55,81 @@ describe('Aegisub ASS subtitle generator', () => {
     expect(blank.content).toContain('Dialogue: 0,0:00:00.50,0:00:03.00,真乃,真乃,0,0,0,,\r\n');
   });
 
-  it('restricts Chinese video export to uploader/admin, blocks AI even for admins, and keeps Japanese raw open', () => {
+  it('locks video export strictly to the primary owner (Yiyiko) when admin toggle is enabled', () => {
     const story = {
       status: 'human_full',
       ownerGithubId: 1001,
       ownershipSource: 'human',
       translator: '译者甲',
     } as CatalogStoryEntry;
-    const uploaderSession = { user: { id: 1001, login: 'a' } } as AuthSession;
-    const otherSession = { user: { id: 2002, login: 'b' } } as AuthSession;
+    const ownerSession = { user: { id: 1, login: 'Yiyiko' } } as AuthSession;
+    const uploaderSession = { user: { id: 1001, login: 'translatorA' } } as AuthSession;
+    const otherAdminSession = { user: { id: 2002, login: 'otherAdmin' } } as AuthSession;
 
-    const guestPerm = evaluateVideoExportPermission({ story, session: null, isAdmin: false });
+    expect(isVideoExportOwner(ownerSession)).toBe(true);
+    expect(isVideoExportOwner(otherAdminSession)).toBe(false);
+    expect(isVideoExportOwner(null)).toBe(false);
+
+    // Guests, normal uploaders, and even non-owner admins are completely blocked (both CN and JP)
+    const guestPerm = evaluateVideoExportPermission({
+      story,
+      session: null,
+      isAdmin: false,
+      ownerFeatureEnabled: true,
+    });
     expect(guestPerm.allowed).toBe(false);
-    expect(guestPerm.allowChineseTrans).toBe(false);
-    expect(guestPerm.allowJapaneseRaw).toBe(true);
+    expect(guestPerm.allowJapaneseRaw).toBe(false);
 
-    const otherPerm = evaluateVideoExportPermission({ story, session: otherSession, isAdmin: false });
-    expect(otherPerm.allowed).toBe(false);
-    expect(otherPerm.allowJapaneseRaw).toBe(true);
-
-    expect(evaluateVideoExportPermission({ story, session: uploaderSession, isAdmin: false }).allowed).toBe(true);
-    expect(evaluateVideoExportPermission({ story, session: otherSession, isAdmin: true }).allowed).toBe(true);
-
-    // AI translations are blocked from Chinese export EVEN for admins, while Japanese raw stays open
-    const aiStory = { ...story, status: 'ai_only' as const, ownerGithubId: null, ownershipSource: 'ai' as const };
-    const aiAdminPerm = evaluateVideoExportPermission({ story: aiStory, session: otherSession, isAdmin: true });
-    expect(aiAdminPerm.allowed).toBe(false);
-    expect(aiAdminPerm.allowChineseTrans).toBe(false);
-    expect(aiAdminPerm.allowJapaneseRaw).toBe(true);
-
-    const aiSourcePerm = evaluateVideoExportPermission({
+    const uploaderPerm = evaluateVideoExportPermission({
       story,
       session: uploaderSession,
-      isAdmin: true,
-      sourceKind: 'ai',
+      isAdmin: false,
+      ownerFeatureEnabled: true,
     });
-    expect(aiSourcePerm.allowed).toBe(false);
-    expect(aiSourcePerm.allowJapaneseRaw).toBe(true);
+    expect(uploaderPerm.allowed).toBe(false);
+    expect(uploaderPerm.allowJapaneseRaw).toBe(false);
 
-    // Untranslated stories cannot export Chinese, but Japanese raw stays open
-    const untranslated = { ...story, status: 'untranslated' as const, ownerGithubId: null, ownershipSource: 'none' as const };
-    const untranPerm = evaluateVideoExportPermission({ story: untranslated, session: otherSession, isAdmin: true });
-    expect(untranPerm.allowed).toBe(false);
-    expect(untranPerm.allowJapaneseRaw).toBe(true);
+    const otherAdminPerm = evaluateVideoExportPermission({
+      story,
+      session: otherAdminSession,
+      isAdmin: true,
+      ownerFeatureEnabled: true,
+    });
+    expect(otherAdminPerm.allowed).toBe(false);
+    expect(otherAdminPerm.allowJapaneseRaw).toBe(false);
+
+    // Primary owner with toggle OFF is also hidden/blocked
+    const ownerOffPerm = evaluateVideoExportPermission({
+      story,
+      session: ownerSession,
+      isAdmin: true,
+      ownerFeatureEnabled: false,
+    });
+    expect(ownerOffPerm.allowed).toBe(false);
+    expect(ownerOffPerm.allowJapaneseRaw).toBe(false);
+
+    // Primary owner with toggle ON gets full access for human stories
+    const ownerOnPerm = evaluateVideoExportPermission({
+      story,
+      session: ownerSession,
+      isAdmin: true,
+      ownerFeatureEnabled: true,
+    });
+    expect(ownerOnPerm.allowed).toBe(true);
+    expect(ownerOnPerm.allowChineseTrans).toBe(true);
+    expect(ownerOnPerm.allowJapaneseRaw).toBe(true);
+
+    // AI translations still disallow Chinese export for owner, while allowing Japanese raw
+    const aiStory = { ...story, status: 'ai_only' as const, ownerGithubId: null, ownershipSource: 'ai' as const };
+    const aiOwnerPerm = evaluateVideoExportPermission({
+      story: aiStory,
+      session: ownerSession,
+      isAdmin: true,
+      ownerFeatureEnabled: true,
+    });
+    expect(aiOwnerPerm.allowed).toBe(false);
+    expect(aiOwnerPerm.allowChineseTrans).toBe(false);
+    expect(aiOwnerPerm.allowJapaneseRaw).toBe(true);
   });
 
   it('discovers synchronous related cards & event chapters within 7 days', () => {

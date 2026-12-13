@@ -115,6 +115,7 @@ interface StoryPreviewModalProps {
   settings: AppSettings;
   session?: AuthSession | null;
   isAdmin?: boolean;
+  canShowVideoExport?: boolean;
   catalogByInfo?: Map<string, CatalogStoryEntry>;
   claimsMap?: Map<string, StoryClaimRecord>;
   onSubmitEditedCsv?: (payload: EditedStorySubmitPayload) => void;
@@ -146,6 +147,7 @@ export function StoryPreviewModal({
   settings,
   session = null,
   isAdmin = false,
+  canShowVideoExport = false,
   catalogByInfo,
   claimsMap,
   onSubmitEditedCsv,
@@ -468,9 +470,10 @@ export function StoryPreviewModal({
         story: resolvedCatalogStory,
         session,
         isAdmin,
+        ownerFeatureEnabled: canShowVideoExport,
         sourceKind,
       }),
-    [resolvedCatalogStory, session, isAdmin, sourceKind],
+    [resolvedCatalogStory, session, isAdmin, canShowVideoExport, sourceKind],
   );
 
   // Instant 0ms live current line: overlays editorDoc's immediate `trans` onto parsed line
@@ -978,7 +981,7 @@ export function StoryPreviewModal({
               </div>
             )}
 
-            {editorDoc && editorDoc.lines.length > 0 && resolvedInfoPath && (
+            {canShowVideoExport && editorDoc && editorDoc.lines.length > 0 && resolvedInfoPath && (
               <button
                 type="button"
                 onClick={() => {
@@ -988,8 +991,8 @@ export function StoryPreviewModal({
                 className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/45 px-3 py-1.5 text-xs font-semibold text-fuchsia-700 transition hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
                 title={
                   videoExportPermission.allowChineseTrans
-                    ? '无 OBS 后台离线直出 1080p MP4 视频（中文/日文）与 Aegisub .ass 字幕'
-                    : `无 OBS 后台离线直出日文原版 MP4 / 空白轴 ASS（${videoExportPermission.reason}）`
+                    ? '站长私有：无 OBS 后台离线直出 1080p MP4 视频（中文/日文）与 Aegisub .ass 字幕'
+                    : `站长私有：无 OBS 后台离线直出日文原版 MP4 / 空白轴 ASS（${videoExportPermission.reason}）`
                 }
               >
                 <Video className="h-3.5 w-3.5" />
@@ -997,7 +1000,7 @@ export function StoryPreviewModal({
               </button>
             )}
 
-            {onOpenBatchVideoExport && resolvedCatalogStory?.chapterKey && (
+            {canShowVideoExport && onOpenBatchVideoExport && resolvedCatalogStory?.chapterKey && (
               <button
                 type="button"
                 onClick={() => {
@@ -1005,7 +1008,7 @@ export function StoryPreviewModal({
                   onOpenBatchVideoExport(resolvedCatalogStory.chapterKey);
                 }}
                 className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/35 px-2.5 py-1.5 text-xs font-semibold text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
-                title="打开本卡小节与同期关联卡的批量视频 / ASS 离线导出队列（日文原版直接开放）"
+                title="站长私有：打开本卡小节与同期关联卡的批量视频 / ASS 离线导出队列"
               >
                 <Layers className="h-3.5 w-3.5" />
                 批量导视频
@@ -1208,10 +1211,14 @@ export function StoryPreviewModal({
                         setStageMode('quick');
                         if (reason) onToast(reason);
                       }}
-                      onOpenVideoExport={() => {
-                        setAutoPlaying(false);
-                        setVideoExportOpen(true);
-                      }}
+                      onOpenVideoExport={
+                        canShowVideoExport
+                          ? () => {
+                              setAutoPlaying(false);
+                              setVideoExportOpen(true);
+                            }
+                          : undefined
+                      }
                     />
                   ) : (
                   <div
@@ -1659,7 +1666,7 @@ export function StoryPreviewModal({
       </div>
 
       <VideoExportModal
-        open={videoExportOpen}
+        open={videoExportOpen && canShowVideoExport}
         infoPath={resolvedInfoPath}
         title={payload.title}
         fileStem={

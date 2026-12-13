@@ -136,8 +136,17 @@ export function buildBatchExportChapterGroup(params: {
   isAnchor: boolean;
   session: AuthSession | null | undefined;
   isAdmin: boolean;
+  ownerFeatureEnabled?: boolean;
 }): BatchExportChapterGroup {
-  const { chapter, stories, relationLabel, isAnchor, session, isAdmin } = params;
+  const {
+    chapter,
+    stories,
+    relationLabel,
+    isAnchor,
+    session,
+    isAdmin,
+    ownerFeatureEnabled = false,
+  } = params;
   const sorted = sortChapterStories(stories);
   const episodes: BatchExportEpisodeItem[] = sorted.map((story) => {
     const isAi = isAiTranslatedStory(story, null);
@@ -146,6 +155,7 @@ export function buildBatchExportChapterGroup(params: {
       story,
       session,
       isAdmin,
+      ownerFeatureEnabled,
       sourceKind: isAi ? 'ai' : undefined,
     });
     const defaultSelected = isAnchor && permission.allowed && !isUntranslated;

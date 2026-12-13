@@ -63,6 +63,11 @@ import {
   saveSettings,
 } from './lib/data-service';
 import { loadAuthSession, saveAuthSession } from './lib/github-auth';
+import {
+  isVideoExportOwner,
+  loadAdminVideoExportEnabled,
+  saveAdminVideoExportEnabled,
+} from './lib/offline-video-exporter';
 import { applyThemeToDocument } from './lib/theme';
 import { APP_VERSION, checkAppBinaryUpdate, type AppUpdateInfo } from './lib/updater';
 import type {
@@ -157,6 +162,9 @@ export default function App() {
     chapter: CatalogChapterGroup | null;
     stories: CatalogStoryEntry[];
   }>({ open: false, chapter: null, stories: [] });
+  const [adminVideoExportEnabled, setAdminVideoExportEnabled] = useState<boolean>(() =>
+    loadAdminVideoExportEnabled(),
+  );
   const [quickZipKey, setQuickZipKey] = useState<string | null>(null);
 
   const latestAnnouncement = STUDIO_ANNOUNCEMENTS[0];
@@ -303,6 +311,17 @@ export default function App() {
     () => isUserAdmin(allowlist, session?.user ?? null, settings),
     [allowlist, session, settings],
   );
+  const canShowVideoExport = useMemo(
+    () => Boolean(userIsAdmin && isVideoExportOwner(session) && adminVideoExportEnabled),
+    [userIsAdmin, session, adminVideoExportEnabled],
+  );
+  const handleToggleAdminVideoExport = useCallback((next: boolean) => {
+    setAdminVideoExportEnabled(next);
+    saveAdminVideoExportEnabled(next);
+    if (!next) {
+      setBatchVideoExportState({ open: false, chapter: null, stories: [] });
+    }
+  }, []);
   const userIsAllowlisted = useMemo(
     () => isUserAllowlisted(allowlist, session?.user ?? null, settings),
     [allowlist, session, settings],
@@ -1479,6 +1498,7 @@ export default function App() {
         settings={settings}
         session={session}
         isAdmin={userIsAdmin}
+        canShowVideoExport={canShowVideoExport}
         claimsMap={claimsMap}
         onRequestLogin={() => setAuthModalOpen(true)}
         onClaimUpdated={handleClaimUpdated}
@@ -1550,6 +1570,7 @@ export default function App() {
         settings={settings}
         session={session}
         isAdmin={userIsAdmin}
+        canShowVideoExport={canShowVideoExport}
         catalogByInfo={catalogByInfo}
         claimsMap={claimsMap}
         onSubmitEditedCsv={({ name, content, story, title }) => {
@@ -1572,7 +1593,7 @@ export default function App() {
       />
 
       <BatchVideoExportModal
-        open={batchVideoExportState.open}
+        open={batchVideoExportState.open && canShowVideoExport}
         anchorChapter={batchVideoExportState.chapter}
         anchorStories={batchVideoExportState.stories}
         allChapters={catalog?.chapters ?? []}
@@ -1580,6 +1601,7 @@ export default function App() {
         settings={settings}
         session={session}
         isAdmin={userIsAdmin}
+        ownerFeatureEnabled={canShowVideoExport}
         onClose={() => setBatchVideoExportState({ open: false, chapter: null, stories: [] })}
         onToast={showToast}
       />
@@ -1606,6 +1628,8 @@ export default function App() {
         settings={settings}
         currentAllowlist={allowlist}
         onAllowlistUpdated={(next) => setAllowlist(next)}
+        adminVideoExportEnabled={adminVideoExportEnabled}
+        onToggleAdminVideoExport={handleToggleAdminVideoExport}
         onToast={showToast}
       />
 

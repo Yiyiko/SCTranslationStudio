@@ -53,6 +53,7 @@ interface BatchVideoExportModalProps {
   settings: AppSettings;
   session: AuthSession | null;
   isAdmin: boolean;
+  ownerFeatureEnabled: boolean;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
@@ -118,6 +119,7 @@ export function BatchVideoExportModal({
   settings,
   session,
   isAdmin,
+  ownerFeatureEnabled,
   onClose,
   onToast,
 }: BatchVideoExportModalProps) {
@@ -160,6 +162,7 @@ export function BatchVideoExportModal({
       isAnchor: true,
       session,
       isAdmin,
+      ownerFeatureEnabled,
     });
     const related = findRelatedChapters(anchorChapter, allChapters, storiesByChapter, 12).map(
       (m) =>
@@ -170,10 +173,19 @@ export function BatchVideoExportModal({
           isAnchor: false,
           session,
           isAdmin,
+          ownerFeatureEnabled,
         }),
     );
     return [anchorGroup, ...related];
-  }, [anchorChapter, anchorStories, allChapters, storiesByChapter, session, isAdmin]);
+  }, [
+    anchorChapter,
+    anchorStories,
+    allChapters,
+    storiesByChapter,
+    session,
+    isAdmin,
+    ownerFeatureEnabled,
+  ]);
 
   const allEpisodes = useMemo(
     () => groups.flatMap((g) => g.episodes),
@@ -227,7 +239,7 @@ export function BatchVideoExportModal({
     };
   }, []);
 
-  if (!open || !anchorChapter) return null;
+  if (!open || !anchorChapter || !ownerFeatureEnabled) return null;
 
   const isAssOnly = targetMode === 'ass_only';
   const showSubtitleOptions = targetMode === 'mp4_and_ass' || targetMode === 'ass_only';

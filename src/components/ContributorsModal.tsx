@@ -27,10 +27,10 @@ interface CoreCreditItem {
 const CORE_CREDITS: readonly CoreCreditItem[] = [
   {
     name: 'ミナカゼ',
-    badge: '演出引擎 · 直出导出 · 监听方案',
+    badge: '演出引擎 · 画质优化 · 监听方案',
     role: '闪耀色彩剧情工坊（Shiny Scenario Workshop）作者',
     detail:
-      '打造「闪耀色彩剧情工坊」，提供演出播放器高 DPI 清晰度渲染、立绘淡出顺序与选项点击修复、无 OBS 虚拟时钟离线直出视频与 ASS 字幕技术路线，以及新剧情更新监听与官服资源采集优化思路。',
+      '打造「闪耀色彩剧情工坊」，提供演出播放器高 DPI 清晰度渲染、立绘淡出顺序与选项点击修复、S 卡静态演出图回退，以及新剧情更新监听与官服资源采集优化思路。',
   },
   {
     name: 'STARY（AsaHikari）',
