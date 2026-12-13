@@ -14,6 +14,7 @@ import {
   Github,
   Hash,
   Headphones,
+  HeartHandshake,
   Loader2,
   LogOut,
   Megaphone,
@@ -32,6 +33,7 @@ import { AdminWhitelistModal } from './components/AdminWhitelistModal';
 import { AnnouncementModal } from './components/AnnouncementModal';
 import { AuthModal } from './components/AuthModal';
 import { ChapterDrawer } from './components/ChapterDrawer';
+import { ContributorsModal } from './components/ContributorsModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
   StoryPreviewModal,
@@ -141,6 +143,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [adminWhitelistOpen, setAdminWhitelistOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [contributorsOpen, setContributorsOpen] = useState(false);
   const [announcementBannerDismissed, setAnnouncementBannerDismissed] = useState(
     () => loadSeenAnnouncementVersion() === LATEST_ANNOUNCEMENT_VERSION,
   );
@@ -554,6 +557,16 @@ export default function App() {
               {hasUnreadAnnouncement && (
                 <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-white dark:ring-slate-900" />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setContributorsOpen(true)}
+              className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/15 dark:text-rose-300"
+              title="查看核心贡献者、上游来源与社区译者名录"
+            >
+              <HeartHandshake className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">致谢</span>
             </button>
 
             {userIsAdmin && (
@@ -1547,6 +1560,13 @@ export default function App() {
           setAnnouncementOpen(false);
           setAnnouncementBannerDismissed(true);
         }}
+      />
+
+      <ContributorsModal
+        open={contributorsOpen}
+        catalog={catalog}
+        allowlist={allowlist}
+        onClose={() => setContributorsOpen(false)}
       />
 
       <AdminWhitelistModal

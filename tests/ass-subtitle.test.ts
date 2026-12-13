@@ -5,6 +5,8 @@ import {
   generateAssSubtitle,
   hexRgbToAssBgr,
 } from '../src/lib/ass-subtitle';
+import { evaluateVideoExportPermission } from '../src/lib/offline-video-exporter';
+import type { AuthSession, CatalogStoryEntry } from '../src/types/catalog';
 
 describe('Aegisub ASS subtitle generator', () => {
   it('formats frame timecodes and converts #RRGGBB to ASS BBGGRR', () => {
@@ -47,5 +49,27 @@ describe('Aegisub ASS subtitle generator', () => {
 
     const blank = generateAssSubtitle({ ...baseOpts, mode: 'blank' });
     expect(blank.content).toContain('Dialogue: 0,0:00:00.50,0:00:03.00,真乃,真乃,0,0,0,,\r\n');
+  });
+
+  it('restricts video export strictly to the story uploader or admins', () => {
+    const story = {
+      ownerGithubId: 1001,
+      ownershipSource: 'human',
+      translator: '译者甲',
+    } as CatalogStoryEntry;
+    const uploaderSession = { user: { id: 1001, login: 'a' } } as AuthSession;
+    const otherSession = { user: { id: 2002, login: 'b' } } as AuthSession;
+
+    expect(evaluateVideoExportPermission({ story, session: null, isAdmin: false }).allowed).toBe(false);
+    expect(evaluateVideoExportPermission({ story, session: otherSession, isAdmin: false }).allowed).toBe(false);
+    expect(evaluateVideoExportPermission({ story, session: uploaderSession, isAdmin: false }).allowed).toBe(true);
+    expect(evaluateVideoExportPermission({ story, session: otherSession, isAdmin: true }).allowed).toBe(true);
+    expect(
+      evaluateVideoExportPermission({
+        story: { ...story, ownerGithubId: null, ownershipSource: 'ai' },
+        session: uploaderSession,
+        isAdmin: false,
+      }).allowed,
+    ).toBe(false);
   });
 });

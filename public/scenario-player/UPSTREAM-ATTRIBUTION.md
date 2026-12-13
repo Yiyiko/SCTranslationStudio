@@ -1,5 +1,9 @@
 # Upstream attribution and source map
 
+This embedded scenario player and offline export engine builds on:
+- **STARY (`AsaHikari`)** — original author of [`AsaHikari/ShinyScenarioViewer`](https://github.com/AsaHikari/ShinyScenarioViewer) (AGPL-3.0-only) and co-author of the `ShinyScenarioUpdateMonitor` listening approach.
+- **ミナカゼ** — author of **闪耀色彩剧情工坊 (Shiny Scenario Workshop)**, contributing adaptive high-DPI `RenderQuality`, `CharacterFadeOrderFix`, `SelectListHitFix`, `PixiPointerCompat`, `SupportStillFallback`, audio/still stability fixes, the deterministic offline video/ASS export architecture, and the game-update monitoring approach.
+
 Shiny Scenario Workshop is a modified distribution of
 [`AsaHikari/ShinyScenarioViewer`](https://github.com/AsaHikari/ShinyScenarioViewer),
 which is licensed under the GNU Affero General Public License version 3 only.

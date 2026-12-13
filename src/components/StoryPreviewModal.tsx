@@ -82,6 +82,7 @@ import type {
 } from '../types/catalog';
 import { LineEditor } from './preview/LineEditor';
 import { TranscriptSidebar, type LineFilter } from './preview/TranscriptSidebar';
+import { evaluateVideoExportPermission } from '../lib/offline-video-exporter';
 import { ScenarioPlayerFrame } from './ScenarioPlayerFrame';
 import { VideoExportModal } from './VideoExportModal';
 
@@ -457,6 +458,16 @@ export function StoryPreviewModal({
       alive = false;
     };
   }, [open, resolvedInfoPath, settings]);
+
+  const videoExportPermission = useMemo(
+    () =>
+      evaluateVideoExportPermission({
+        story: resolvedCatalogStory,
+        session,
+        isAdmin,
+      }),
+    [resolvedCatalogStory, session, isAdmin],
+  );
 
   // Instant 0ms live current line: overlays editorDoc's immediate `trans` onto parsed line
   const currentLine: PreviewLineItem | null = useMemo(() => {
@@ -967,11 +978,23 @@ export function StoryPreviewModal({
               <button
                 type="button"
                 onClick={() => {
+                  if (!videoExportPermission.allowed) {
+                    onToast(videoExportPermission.reason);
+                    return;
+                  }
                   setAutoPlaying(false);
                   setVideoExportOpen(true);
                 }}
-                className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/45 px-3 py-1.5 text-xs font-semibold text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300"
-                title="无 OBS 后台离线直出 1080p MP4 视频与 Aegisub .ass 字幕"
+                className={`ag-glass-pill inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  videoExportPermission.allowed
+                    ? 'border-fuchsia-400/45 text-fuchsia-700 hover:bg-fuchsia-500/15 dark:text-fuchsia-300'
+                    : 'border-slate-300/60 text-slate-400 opacity-70 hover:opacity-90 dark:border-white/15 dark:text-slate-400'
+                }`}
+                title={
+                  videoExportPermission.allowed
+                    ? '无 OBS 后台离线直出 1080p MP4 视频与 Aegisub .ass 字幕'
+                    : videoExportPermission.reason
+                }
               >
                 <Video className="h-3.5 w-3.5" />
                 直出 MP4 / ASS
@@ -1174,10 +1197,14 @@ export function StoryPreviewModal({
                         setStageMode('quick');
                         if (reason) onToast(reason);
                       }}
-                      onOpenVideoExport={() => {
-                        setAutoPlaying(false);
-                        setVideoExportOpen(true);
-                      }}
+                      onOpenVideoExport={
+                        videoExportPermission.allowed
+                          ? () => {
+                              setAutoPlaying(false);
+                              setVideoExportOpen(true);
+                            }
+                          : undefined
+                      }
                     />
                   ) : (
                   <div
@@ -1625,7 +1652,7 @@ export function StoryPreviewModal({
       </div>
 
       <VideoExportModal
-        open={videoExportOpen}
+        open={videoExportOpen && videoExportPermission.allowed}
         infoPath={resolvedInfoPath}
         title={payload.title}
         fileStem={

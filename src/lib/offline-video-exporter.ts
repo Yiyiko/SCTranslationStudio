@@ -1,5 +1,5 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
-import type { AppSettings } from '../types/catalog';
+import type { AppSettings, AuthSession, CatalogStoryEntry } from '../types/catalog';
 import {
   generateAssSubtitle,
   type AssSubtitleMode,
@@ -93,6 +93,45 @@ export interface OfflineExportResult {
   fps: number;
   durationSec: number;
   hasEmbeddedAudio: boolean;
+}
+
+export interface VideoExportPermission {
+  allowed: boolean;
+  reason: string;
+}
+
+/**
+ * Video & ASS export is restricted to the story's own uploader (`ownerGithubId === session.user.id`)
+ * or project administrators to protect translator attribution and video-recording rights.
+ */
+export function evaluateVideoExportPermission(params: {
+  story: CatalogStoryEntry | null;
+  session: AuthSession | null | undefined;
+  isAdmin: boolean;
+}): VideoExportPermission {
+  const { story, session, isAdmin } = params;
+  if (!session) {
+    return {
+      allowed: false,
+      reason: '请先登录 GitHub：视频导出仅限该话译文上传者本人或管理员使用',
+    };
+  }
+  if (isAdmin) {
+    return { allowed: true, reason: '管理员权限' };
+  }
+  if (story && story.ownerGithubId !== null && story.ownerGithubId === session.user.id) {
+    return { allowed: true, reason: '该话译文上传者本人' };
+  }
+  if (story?.translator && story.ownershipSource !== 'ai') {
+    return {
+      allowed: false,
+      reason: `为保护译者权益，视频导出仅限译文上传者「${story.translator}」本人或管理员使用`,
+    };
+  }
+  return {
+    allowed: false,
+    reason: '视频导出仅限该话译文上传者本人或管理员使用（上传你翻译的译文后即可解锁导出）',
+  };
 }
 
 export function checkWebCodecsVideoSupport(): { video: boolean; audio: boolean } {

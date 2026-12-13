@@ -8,15 +8,28 @@ export interface StudioAnnouncement {
   tips?: string[];
 }
 
-export const LATEST_ANNOUNCEMENT_VERSION = '1.7.0';
+export const LATEST_ANNOUNCEMENT_VERSION = '1.7.1';
 const SEEN_ANNOUNCEMENT_KEY = 'sczh-studio-seen-announcement';
 
 export const STUDIO_ANNOUNCEMENTS: readonly StudioAnnouncement[] = [
   {
+    version: '1.7.1',
+    date: '2026-12-13',
+    title: '新增「致谢与贡献」独立页面 & 修复离线 MP4 导出兼容性',
+    badge: 'NEW',
+    summary:
+      '顶栏新增「致谢与贡献」页面，清晰标注核心技术与资料贡献者（ミナカゼ、STARY/AsaHikari、有机物、迷糊、biuuu）及社区译者名录；同步修复 H.264 B 帧时间戳重排问题并为 Firefox 增加 Opus 音轨直封装支持。',
+    highlights: [
+      '🤝 新增「致谢与贡献」独立弹窗页：列出所有核心开源工具与资料站贡献者（ミナカゼ / 闪耀色彩剧情工坊、STARY/AsaHikari、有机物、迷糊、biuuu），并汇总展示社区全体译者名录（平等致谢、不计篇数）。',
+      '🔒 视频导出权限保护：直出 MP4 / ASS 功能限定仅该话译文上传者本人及管理员可用，保护译者署名与录屏授权。',
+      '🎬 离线直出 MP4 修复：关闭 H.264 B 帧重排以消除 DTS 单调递增报错，Firefox 环境自动回退 Opus 音轨直封装进 MP4，并加固 decoderConfig 缓冲区拷贝。',
+      '📦 配套 ShinyColors-zh v0.3.30 官服直采升级：接入官服原生 statusMax 补全 cardHash、同步采集卡面缩略图与 P 卡动态演出 MP4。',
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-13',
     title: '重磅更新：演出播放器高画质/稳定性大升级 + 无 OBS 离线直出 MP4 & ASS 字幕',
-    badge: 'NEW',
     summary:
       '吸收 ShinyScenarioViewer r23c 的画质与兼容性修复，并内置零外挂 WebCodecs 虚拟时钟离线渲染引擎：无需安装 OBS 或 FFmpeg，即可在 Web 与桌面端直接导出 1080p60 MP4 成片与 Aegisub .ass 精准时间轴字幕！',
     highlights: [

@@ -77,6 +77,15 @@
         return /\.(?:m4a|mp3|ogg|wav)(?:[?#].*)?$/i.test(String(url || ''));
     }
 
+    function cloneBufferSource(src) {
+        if (!src) return undefined;
+        if (src instanceof ArrayBuffer) return src.slice(0);
+        if (ArrayBuffer.isView(src)) {
+            return src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength);
+        }
+        return undefined;
+    }
+
     function encodeWavStereo16(audioBuffer) {
         const numChannels = 2;
         const sampleRate = audioBuffer.sampleRate;
@@ -615,9 +624,7 @@
                                 codec: metadata.decoderConfig.codec,
                                 codedWidth: metadata.decoderConfig.codedWidth,
                                 codedHeight: metadata.decoderConfig.codedHeight,
-                                description: metadata.decoderConfig.description
-                                    ? new Uint8Array(metadata.decoderConfig.description).buffer
-                                    : undefined,
+                                description: cloneBufferSource(metadata.decoderConfig.description),
                             }
                             : null;
                         const transfer = [bytes.buffer];
@@ -825,9 +832,7 @@
                                     codec: metadata.decoderConfig.codec,
                                     sampleRate: metadata.decoderConfig.sampleRate,
                                     numberOfChannels: metadata.decoderConfig.numberOfChannels,
-                                    description: metadata.decoderConfig.description
-                                        ? new Uint8Array(metadata.decoderConfig.description).buffer
-                                        : undefined,
+                                    description: cloneBufferSource(metadata.decoderConfig.description),
                                 }
                                 : null;
                             const transfer = [bytes.buffer];
