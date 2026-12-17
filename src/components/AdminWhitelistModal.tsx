@@ -23,8 +23,10 @@ import {
 } from '../lib/github-allowlist';
 import {
   DEFAULT_PLUGIN_REPO,
+  fetchLatestCatalogSyncRun,
   fetchLatestPluginSyncRun,
   fetchPluginSyncStatus,
+  getCatalogSyncActionsUrl,
   getPluginActionsUrl,
   triggerPluginSync,
   triggerScViewerCardSync,
@@ -47,6 +49,7 @@ interface AdminWhitelistModalProps {
   onAllowlistUpdated: (next: AllowlistConfig) => void;
   adminVideoExportEnabled: boolean;
   onToggleAdminVideoExport: (next: boolean) => void;
+  onCatalogSyncCompleted?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -59,6 +62,7 @@ export function AdminWhitelistModal({
   onAllowlistUpdated,
   adminVideoExportEnabled,
   onToggleAdminVideoExport,
+  onCatalogSyncCompleted,
   onToast,
 }: AdminWhitelistModalProps) {
   const [config, setConfig] = useState<AllowlistConfig | null>(currentAllowlist);
@@ -76,14 +80,20 @@ export function AdminWhitelistModal({
   const [syncTriggering, setSyncTriggering] = useState(false);
   const [scvTriggering, setScvTriggering] = useState(false);
   const [activeSyncRun, setActiveSyncRun] = useState<PluginWorkflowRun | null>(null);
+  const [activeCatalogRun, setActiveCatalogRun] = useState<PluginWorkflowRun | null>(null);
   const [syncNotice, setSyncNotice] = useState('');
   const [syncError, setSyncError] = useState('');
   const pollTimerRef = useRef<number | null>(null);
+  const catalogPollTimerRef = useRef<number | null>(null);
 
   const stopPolling = () => {
     if (pollTimerRef.current !== null) {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
+    }
+    if (catalogPollTimerRef.current !== null) {
+      window.clearTimeout(catalogPollTimerRef.current);
+      catalogPollTimerRef.current = null;
     }
   };
 
@@ -305,14 +315,85 @@ export function AdminWhitelistModal({
     }
   };
 
+  const startPollCatalogSync = (triggeredAtMs: number, prevRunId: number | null) => {
+    if (catalogPollTimerRef.current !== null) {
+      window.clearTimeout(catalogPollTimerRef.current);
+      catalogPollTimerRef.current = null;
+    }
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const latest = await fetchLatestCatalogSyncRun(settings, session.token);
+        if (latest) {
+          const isNewRun =
+            (prevRunId !== null && latest.id !== prevRunId) ||
+            Date.parse(latest.createdAt) >= triggeredAtMs - 15_000;
+          if (isNewRun) {
+            setActiveCatalogRun(latest);
+            if (latest.status === 'completed') {
+              if (catalogPollTimerRef.current !== null) {
+                window.clearTimeout(catalogPollTimerRef.current);
+                catalogPollTimerRef.current = null;
+              }
+              if (latest.conclusion === 'success') {
+                setSyncNotice(
+                  '✅ R2 新卡/剧情索引与原文模板已同步完成！正在自动刷新工作台目录（若尚未生效约 15 秒后再次刷新即可）。',
+                );
+                onToast('R2 新卡与剧情同步完成，正在热更新工作台目录...');
+                onCatalogSyncCompleted?.();
+                catalogPollTimerRef.current = window.setTimeout(() => {
+                  onCatalogSyncCompleted?.();
+                }, 15_000);
+              } else {
+                setSyncError(
+                  `R2 同步任务结束（${latest.conclusion ?? 'failed'}），请点击上方 R2 同步进度链接查看 Actions 日志。`,
+                );
+              }
+              return;
+            }
+            setSyncNotice(
+              latest.status === 'queued'
+                ? '已触发 R2 目录同步任务，正在排队等待 GitHub Actions 分配执行器...'
+                : '正在从 R2 网关拉取新卡/新剧情并重新编译工作台目录与原文 CSV 模板...',
+            );
+          }
+        }
+      } catch {
+        // ignore transient polling error
+      }
+      if (attempts < 45) {
+        catalogPollTimerRef.current = window.setTimeout(() => {
+          void poll();
+        }, 4000);
+      } else {
+        setSyncNotice('R2 同步任务仍在云端运行，可点击上方 R2 同步进度链接查看实时日志。');
+      }
+    };
+    catalogPollTimerRef.current = window.setTimeout(() => {
+      void poll();
+    }, 3500);
+  };
+
   const handleTriggerScViewerSync = async () => {
     setScvTriggering(true);
     setSyncError('');
+    setSyncNotice('正在触发 R2（assets.283-studio.org）新卡与剧情目录同步...');
+    let prevRunId = activeCatalogRun?.id ?? null;
     try {
-      await triggerScViewerCardSync({ session, settings });
-      setSyncNotice('已触发 sc-viewer.top 新卡与模板同步任务，约 1 分钟后刷新目录可见新卡。');
-      onToast('已触发 sc-viewer.top 新卡模板同步');
+      const prevRun = await fetchLatestCatalogSyncRun(settings, session.token);
+      if (prevRun) prevRunId = prevRun.id;
+    } catch {
+      // non-fatal
+    }
+    try {
+      const res = await triggerScViewerCardSync({ session, settings });
+      const viaLabel = res.method === 'workflow_dispatch' ? 'Workflow Dispatch' : '触发文件';
+      setSyncNotice(`已通过 ${viaLabel} 触发 R2 新卡/剧情同步任务，正在监听构建进度...`);
+      onToast('已触发 R2 新卡/剧情同步，完成后将自动刷新工作台目录');
+      startPollCatalogSync(Date.parse(res.triggeredAt), prevRunId);
     } catch (e) {
+      setSyncNotice('');
       setSyncError(e instanceof Error ? e.message : String(e));
     } finally {
       setScvTriggering(false);
@@ -332,10 +413,17 @@ export function AdminWhitelistModal({
     activeSyncRun?.htmlUrl ??
     pluginStatus?.latestRun?.htmlUrl ??
     getPluginActionsUrl(settings.dataRepoOwner, DEFAULT_PLUGIN_REPO);
+  const catalogActionsUrl =
+    activeCatalogRun?.htmlUrl ??
+    getCatalogSyncActionsUrl(settings.dataRepoOwner, settings.dataRepoName);
   const pluginSyncRunning =
     syncTriggering ||
     activeSyncRun?.status === 'queued' ||
     activeSyncRun?.status === 'in_progress';
+  const catalogSyncRunning =
+    scvTriggering ||
+    activeCatalogRun?.status === 'queued' ||
+    activeCatalogRun?.status === 'in_progress';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
@@ -445,15 +533,26 @@ export function AdminWhitelistModal({
                   </span>
                 ) : null}
               </div>
-              <a
-                href={pluginActionsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400"
-              >
-                查看 Actions 进度
-                <ExternalLink className="h-3 w-3" />
-              </a>
+              <div className="flex items-center gap-3">
+                <a
+                  href={catalogActionsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 hover:text-amber-500 dark:text-amber-400"
+                >
+                  R2 同步进度
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href={pluginActionsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 hover:text-sky-500 dark:text-sky-400"
+                >
+                  插件同步进度
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2 rounded-xl bg-slate-900/5 px-3 py-2 text-[11px] text-slate-600 dark:bg-white/5 dark:text-slate-300 sm:grid-cols-2">
@@ -514,17 +613,17 @@ export function AdminWhitelistModal({
               </button>
               <button
                 type="button"
-                disabled={scvTriggering}
+                disabled={catalogSyncRunning}
                 onClick={() => void handleTriggerScViewerSync()}
                 className="ag-glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white/75 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-white/15"
-                title="立刻从 sc-viewer.top 拉取最新卡面与空白原文模板"
+                title="立刻从 R2 网关（assets.283-studio.org）同步最新直采卡图、剧情目录与原文 CSV 模板到工作台"
               >
-                {scvTriggering ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {catalogSyncRunning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                 )}
-                同步新卡模板（sc-viewer.top）
+                {catalogSyncRunning ? '正在同步 R2 新资源...' : '立即同步 R2 新卡/剧情到工作台'}
               </button>
             </div>
 

@@ -4,6 +4,7 @@ export const DEFAULT_PLUGIN_REPO = 'ShinyColors-zh';
 export const PLUGIN_SYNC_WORKFLOW = 'sync-and-deploy.yml';
 export const SC_VIEWER_SYNC_WORKFLOW = 'daily-sc-viewer-sync.yml';
 export const SYNC_TRIGGER_FILE = 'data/sync-trigger.json';
+export const R2_SYNC_TRIGGER_FILE = 'meta/r2-sync-trigger.json';
 
 export type SyncTriggerMethod = 'workflow_dispatch' | 'repository_dispatch' | 'trigger_file';
 
@@ -82,6 +83,49 @@ export function isCommitSynced(
 
 export function getPluginActionsUrl(owner: string, pluginRepo = DEFAULT_PLUGIN_REPO): string {
   return `https://github.com/${owner}/${pluginRepo}/actions/workflows/${PLUGIN_SYNC_WORKFLOW}`;
+}
+
+export function getCatalogSyncActionsUrl(owner: string, dataRepo: string): string {
+  return `https://github.com/${owner}/${dataRepo}/actions/workflows/${SC_VIEWER_SYNC_WORKFLOW}`;
+}
+
+export async function fetchLatestCatalogSyncRun(
+  settings: AppSettings,
+  token?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<PluginWorkflowRun | null> {
+  const owner = settings.dataRepoOwner;
+  const repo = settings.dataRepoName;
+  const resp = await fetchImpl(
+    `https://api.github.com/repos/${owner}/${repo}/actions/workflows/${SC_VIEWER_SYNC_WORKFLOW}/runs?per_page=1`,
+    {
+      headers: buildGitHubHeaders(token),
+      cache: 'no-store',
+    },
+  );
+  if (!resp.ok) return null;
+  const data = (await resp.json()) as {
+    workflow_runs?: Array<{
+      id: number;
+      status: string;
+      conclusion: string | null;
+      html_url: string;
+      created_at: string;
+      updated_at: string;
+      event: string;
+    }>;
+  };
+  const run = data.workflow_runs?.[0];
+  if (!run) return null;
+  return {
+    id: run.id,
+    status: run.status,
+    conclusion: run.conclusion,
+    htmlUrl: run.html_url,
+    createdAt: run.created_at,
+    updatedAt: run.updated_at,
+    event: run.event,
+  };
 }
 
 export async function fetchLatestPluginSyncRun(
@@ -303,12 +347,14 @@ export async function triggerScViewerCardSync(params: {
   session: AuthSession;
   settings: AppSettings;
   fetchImpl?: typeof fetch;
-}): Promise<{ actionsUrl: string }> {
+}): Promise<TriggerSyncResult> {
   const { session, settings, fetchImpl = fetch } = params;
   const owner = settings.dataRepoOwner;
   const repo = settings.dataRepoName;
-  const actionsUrl = `https://github.com/${owner}/${repo}/actions/workflows/${SC_VIEWER_SYNC_WORKFLOW}`;
+  const triggeredAt = new Date().toISOString();
+  const actionsUrl = getCatalogSyncActionsUrl(owner, repo);
 
+  // Tier 1: Direct workflow_dispatch (requires workflow scope)
   const resp = await fetchImpl(
     `https://api.github.com/repos/${owner}/${repo}/actions/workflows/${SC_VIEWER_SYNC_WORKFLOW}/dispatches`,
     {
@@ -317,13 +363,62 @@ export async function triggerScViewerCardSync(params: {
       body: JSON.stringify({ ref: 'main' }),
     },
   );
-  if (!resp.ok) {
-    if (resp.status === 403) {
-      throw new Error(
-        '当前 Token 仅含 public_repo，无 workflow_dispatch 权限；请点右侧链接在 GitHub Actions 页面手动点 Run workflow，或升级带 repo/workflow 权限的 Token。',
-      );
-    }
-    throw new Error(`触发新卡同步失败 (HTTP ${resp.status}): ${await parseErrorMessage(resp)}`);
+  if (resp.ok) {
+    return { method: 'workflow_dispatch', triggeredAt, actionsUrl };
   }
-  return { actionsUrl };
+  if (resp.status !== 403 && resp.status !== 404 && resp.status !== 422) {
+    throw new Error(`触发 R2 新卡/剧情同步失败 (HTTP ${resp.status}): ${await parseErrorMessage(resp)}`);
+  }
+
+  // Tier 2: public_repo-compatible fallback via meta/r2-sync-trigger.json
+  let existingSha: string | undefined;
+  const getResp = await fetchImpl(
+    `https://api.github.com/repos/${owner}/${repo}/contents/${R2_SYNC_TRIGGER_FILE}?ref=main`,
+    {
+      headers: buildGitHubHeaders(session.token),
+      cache: 'no-store',
+    },
+  );
+  if (getResp.ok) {
+    const existing = (await getResp.json()) as { sha?: string };
+    existingSha = existing.sha;
+  } else if (getResp.status !== 404) {
+    throw new Error(
+      `读取 R2 同步触发标记失败 (HTTP ${getResp.status}): ${await parseErrorMessage(getResp)}`,
+    );
+  }
+
+  const triggerPayload =
+    JSON.stringify(
+      {
+        triggeredAt,
+        triggeredBy: session.user.login,
+        source: 'SCTranslationStudio',
+      },
+      null,
+      2,
+    ) + '\n';
+
+  const putBody: Record<string, string> = {
+    message: `chore(sync): manual trigger R2 catalog & template sync by @${session.user.login}`,
+    content: toBase64Utf8(triggerPayload),
+    branch: 'main',
+  };
+  if (existingSha) putBody.sha = existingSha;
+
+  const putResp = await fetchImpl(
+    `https://api.github.com/repos/${owner}/${repo}/contents/${R2_SYNC_TRIGGER_FILE}`,
+    {
+      method: 'PUT',
+      headers: buildGitHubHeaders(session.token, true),
+      body: JSON.stringify(putBody),
+    },
+  );
+  if (!putResp.ok) {
+    throw new Error(
+      `触发 R2 新卡/剧情同步失败 (HTTP ${putResp.status}): ${await parseErrorMessage(putResp)}（请确认当前管理员 Token 对 ${owner}/${repo} 具有写入权限）`,
+    );
+  }
+
+  return { method: 'trigger_file', triggeredAt, actionsUrl };
 }

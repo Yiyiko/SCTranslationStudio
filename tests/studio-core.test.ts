@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, isUserAdmin, isUserAllowlisted } from '../src/lib/data-service';
 import {
+  R2_SYNC_TRIGGER_FILE,
   fetchPluginSyncStatus,
   isCommitSynced,
   triggerPluginSync,
+  triggerScViewerCardSync,
 } from '../src/lib/github-plugin-sync';
 import { buildDeleteTreeItem, canRetractStory } from '../src/lib/github-submit';
 import { lintStoryCsv, stageSubmissionFile } from '../src/lib/lint-core';
@@ -401,5 +403,55 @@ describe('SCTranslationStudio lint & staging engine', () => {
       type: 'blob',
       sha: null,
     });
+  });
+
+  it('triggers R2 catalog sync via workflow_dispatch and falls back to meta/r2-sync-trigger.json on 403', async () => {
+    const adminSession: AuthSession = {
+      token: 'ghp_admin_token',
+      translatorDisplayName: 'Yiyiko',
+      authMode: 'pat',
+      user: {
+        id: 1,
+        login: 'Yiyiko',
+        name: 'Yiyiko',
+        avatar_url: '',
+        html_url: 'https://github.com/Yiyiko',
+      },
+    };
+
+    const directFetch = vi.fn(async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
+    const directRes = await triggerScViewerCardSync({
+      session: adminSession,
+      settings: DEFAULT_SETTINGS,
+      fetchImpl: directFetch,
+    });
+    expect(directRes.method).toBe('workflow_dispatch');
+
+    const fallbackCalls: Array<{ url: string; method: string }> = [];
+    const fallbackFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      fallbackCalls.push({ url, method });
+      if (url.includes('/dispatches')) {
+        return new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), {
+          status: 403,
+        });
+      }
+      if (url.includes(`/contents/${R2_SYNC_TRIGGER_FILE}`) && method === 'GET') {
+        return new Response(JSON.stringify({ sha: 'oldsha123' }), { status: 200 });
+      }
+      if (url.includes(`/contents/${R2_SYNC_TRIGGER_FILE}`) && method === 'PUT') {
+        return new Response(JSON.stringify({ content: { sha: 'newsha456' } }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const fallbackRes = await triggerScViewerCardSync({
+      session: adminSession,
+      settings: DEFAULT_SETTINGS,
+      fetchImpl: fallbackFetch,
+    });
+    expect(fallbackRes.method).toBe('trigger_file');
+    expect(fallbackCalls.some((c) => c.method === 'PUT' && c.url.includes(R2_SYNC_TRIGGER_FILE))).toBe(true);
   });
 });

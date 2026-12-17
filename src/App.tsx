@@ -1630,6 +1630,7 @@ export default function App() {
         onAllowlistUpdated={(next) => setAllowlist(next)}
         adminVideoExportEnabled={adminVideoExportEnabled}
         onToggleAdminVideoExport={handleToggleAdminVideoExport}
+        onCatalogSyncCompleted={() => void runHotUpdate(settings, true)}
         onToast={showToast}
       />
 
